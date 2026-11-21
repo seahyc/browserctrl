@@ -1,6 +1,6 @@
 ---
 name: browserctrl
-description: Control explicitly selected Chromium browsers, Firefox/Camoufox (WebDriver BiDi) or Safari 27+ from the terminal. Use for page automation, browser QA, multi-step research, long forms and multi-screen flows, admin consoles and data export, or tab organization; macOS Dia supports dormant tabs. Safari uses Apple's separate automation session.
+description: Control explicitly selected Chromium browsers, Firefox/Camoufox (WebDriver BiDi) or Safari 27+ from the terminal. Use for page automation, browser QA, multi-step research, long forms and multi-screen flows, admin consoles and data export, or tab organization. Works on macOS, Linux and Windows. Safari uses Apple's separate automation session.
 ---
 
 # browserctrl
@@ -11,9 +11,11 @@ Use the `browserctrl` CLI on PATH. `browserctrl help` lists every command and fl
 
 - **Every shell call starts fresh.** Put the browser and your identity on each command line,
   or export them in the same call that uses them:
-  `BROWSERCTRL_BROWSER=dia BROWSERCTRL_AGENT_ID=<task-name> browserctrl tabs`.
+  `BROWSERCTRL_BROWSER=<your browser> BROWSERCTRL_AGENT_ID=<task-name> browserctrl tabs`, where
+  your browser is the one signed in to the site you need (e.g. `dia` on YC's Mac, `chrome` elsewhere).
   There is no default browser. `browserctrl browsers` lists what is debuggable.
 - Keep one `BROWSERCTRL_AGENT_ID` for the whole task.
+- macOS Dia supports dormant tabs (see dia-native.md).
 - Open your own background tab: `t=$(browserctrl open <url> --id)`. `open` also makes it your
   current tab, so later commands can leave the tab out or write `.`; `browserctrl use <tab>`
   switches. Respect other agents' claims. Never stop the daemon, restart the browser or open your own CDP or Playwright session.
