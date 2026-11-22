@@ -4,7 +4,7 @@ Run from the repository root with the existing dependencies and Chrome installed
 
 ```sh
 env -u BROWSERCTRL_AGENT_ID \
-  BROWSERCTRL_JEV_ENV="$HOME/Code/jev-ultrafast/.env" \
+  BROWSERCTRL_JEV_ENV="$HOME/Code/tools/jev-ultrafast/.env" \
   EXTRACT_EVAL_RESULTS=/tmp/codex-bc/extract-eval-results.json \
   /opt/homebrew/bin/node bench/extract-eval/run.mjs
 ```

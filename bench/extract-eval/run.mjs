@@ -25,7 +25,7 @@ if (dia) {
   delete process.env.CDP_AGENT_ID;
   process.env.BROWSERCTRL_NOTIFY = '0';
   process.env.BROWSERCTRL_NOTES = 'off';
-  process.env.BROWSERCTRL_JEV_ENV ||= path.join(os.homedir(), 'Code/jev-ultrafast/.env');
+  process.env.BROWSERCTRL_JEV_ENV ||= path.join(os.homedir(), 'Code/tools/jev-ultrafast/.env');
   [{ startHeadlessBrowser }, { connect }, ops, { runSteps }] = await Promise.all([
     import('../../test/helpers.mjs'), import('../../lib/daemon.mjs'), import('../../lib/ops.mjs'), import('../../lib/steps.mjs'),
   ]);
