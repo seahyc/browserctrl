@@ -207,3 +207,27 @@ test('a finished handoff withdraws its notice, only where agent-notify runs', ()
   assert.deepEqual(withdrawCommands('handoff-ABC', { platform: 'linux', env: {}, has: () => true }), []);
   assert.deepEqual(withdrawCommands(null, { platform: 'darwin', env: {}, has: () => true }), []);
 });
+
+import { realProfileLaunchDecision } from '../lib/launch.mjs';
+
+test('real profile: attaches when the debug port already answers, running or not', () => {
+  for (const running of [true, false]) {
+    assert.deepEqual(realProfileLaunchDecision({ label: 'Dia', port: 9223, running, portUp: true }), { action: 'attach' });
+  }
+});
+
+test('real profile: starts the browser only when it is not running', () => {
+  assert.deepEqual(realProfileLaunchDecision({ label: 'Dia', port: 9223, running: false, portUp: false }), { action: 'open' });
+});
+
+test('real profile: a running browser without its port is refused, never quit', () => {
+  assert.throws(() => realProfileLaunchDecision({ label: 'Dia', port: 9223, running: true, portUp: false }),
+    e => e.code === 'BROWSER_RUNNING_NO_PORT' && /never quits or restarts a running Dia/.test(e.message) && /Ask the user/.test(e.message));
+});
+
+test('launch never asks the real browser to quit', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../bin/browserctrl.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /to quit`/);
+  assert.doesNotMatch(src, /killall|pkill/);
+});

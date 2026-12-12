@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import { connect } from '../lib/daemon.mjs';
 import * as timing from '../lib/client-timing.mjs';
 import { listBrowsers, requireBrowser, httpGetJson } from '../lib/discovery.mjs';
-import { relaunchWithDebugPort, planLaunch, planDirectLaunch, startDetached } from '../lib/launch.mjs';
+import { relaunchWithDebugPort, planLaunch, planDirectLaunch, startDetached, realProfileLaunchDecision } from '../lib/launch.mjs';
 import { safariCLI } from '../lib/safari-frontend.mjs';
 import { BROWSERS } from '../lib/env.mjs';
 import { diagnose } from '../lib/diagnostics.mjs';
@@ -507,14 +507,25 @@ async function launch(name) {
   });
   if (dataDir) fs.mkdirSync(dataDir, { recursive: true });
   const pgrep = argv => new Promise(res => execFile('/usr/bin/pgrep', argv, e => res(!e)));
+  const probe = () => httpGetJson(meta.port, '/json/version', 1000);
+  if (!plan.separateInstance) {
+    // Never quit the user's running browser (lib/launch.mjs realProfileLaunchDecision).
+    const version = await probe().catch(() => null);
+    const decision = realProfileLaunchDecision({ label: meta.label, port: meta.port, running: await pgrep(['-x', meta.app]), portUp: Boolean(version) });
+    if (decision.action === 'attach') {
+      return { launched: meta.label, port: meta.port, ready: true, browser: version.Browser, waited_ms: 0, profile: 'real',
+        note: `${meta.label} already answers on port ${meta.port}; attached, nothing was restarted` };
+    }
+  }
   let result;
   try {
     result = await relaunchWithDebugPort({
-      // A separate instance never touches the user's running browser.
-      quit: plan.separateInstance ? async () => {} : () => run('/usr/bin/osascript', ['-e', `tell application "${meta.app}" to quit`]),
+      // Nothing is ever quit: a separate instance leaves the user's browser alone, and the
+      // real profile only gets here when the browser is not running.
+      quit: async () => {},
       isRunning: plan.separateInstance ? () => pgrep(['-f', '--', plan.processMatch]) : () => pgrep(['-x', meta.app]),
       open: () => run('/usr/bin/open', [...(plan.separateInstance ? ['-n'] : []), '-a', meta.app, '--args', ...plan.args]),
-      probe: () => httpGetJson(meta.port, '/json/version', 1000),
+      probe,
     });
   } catch (e) {
     throw new Error(`${e.message}. To enable debugging for ${meta.label}: ${meta.enable}`);
