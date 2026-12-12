@@ -107,7 +107,9 @@ browser is not running it starts it with the port and reports `"ready": true` on
 answers (reopening once if the first open was swallowed), failing loudly otherwise. If the browser is
 running without its port it refuses (`BROWSER_RUNNING_NO_PORT`) and touches nothing: ask the user to
 quit it themselves, or to approve a restart, and never kill it yourself (`kill`, `pkill`, `killall`,
-`osascript ... quit`). On YC's Mac a login agent starts Dia with port 9223, so the port is normally up.
+`osascript ... quit`). On YC's Mac a login agent (`scripts/macos/install-dia-guard.sh`) starts Dia with port 9223 at
+login, so the port is normally up; it also logs each Dia exit with the process list to
+`~/Library/Logs/browserctrl/dia-exits.log`. Dia opened from the Dock has no port: then ask the user.
 
 `browserctrl launch <browser> --user-data-dir <dir>` instead starts a separate instance on its own
 profile and leaves the user's running browser untouched. Chrome 136+ refuses a debug port on the real
