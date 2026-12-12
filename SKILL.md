@@ -18,7 +18,10 @@ Use the `browserctrl` CLI on PATH. `browserctrl help` lists every command and fl
 - macOS Dia supports dormant tabs (see dia-native.md).
 - Open your own background tab: `t=$(browserctrl open <url> --id)`. `open` also makes it your
   current tab, so later commands can leave the tab out or write `.`; `browserctrl use <tab>`
-  switches. Respect other agents' claims. Never stop the daemon, restart the browser or open your own CDP or Playwright session.
+  switches. Respect other agents' claims. Never stop the daemon or open your own CDP or Playwright session.
+- Never quit, kill or restart the user's browser (no `kill`/`pkill`/`killall`/`osascript quit`, no
+  relaunch to "fix" it). If its debug port is down, `browserctrl launch <browser>` attaches or starts
+  it and refuses when it is running without the port: then ask the user, do not restart it.
 - Firefox and Camoufox: `--browser firefox|camoufox --port <N>` on every command (start one with
   `browserctrl launch camoufox --headless --port <N>`). The shared commands only; see
   [connecting.md](references/connecting.md#firefox-and-camoufox-webdriver-bidi).

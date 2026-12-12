@@ -101,12 +101,13 @@ browserctrl browsers
 ```
 
 If the selected browser is not debuggable, inspect `browserctrl browsers` and use its
-reported enablement instructions. Do not restart the user's signed-in Dia merely
-to enable debugging. `browserctrl launch <browser>` quits and relaunches that browser's real
-profile with its debug port; use it only when the user has authorized that restart. It reports
-`"ready": true` only after the debug port answers (reopening once if the first launch was swallowed
-by the quitting instance) and fails loudly otherwise; it never claims success on a browser that did
-not come back.
+reported enablement instructions. On macOS, `browserctrl launch <browser>` (real profile) never
+quits or restarts a running browser. If the debug port already answers it attaches and says so. If the
+browser is not running it starts it with the port and reports `"ready": true` only after the port
+answers (reopening once if the first open was swallowed), failing loudly otherwise. If the browser is
+running without its port it refuses (`BROWSER_RUNNING_NO_PORT`) and touches nothing: ask the user to
+quit it themselves, or to approve a restart, and never kill it yourself (`kill`, `pkill`, `killall`,
+`osascript ... quit`). On YC's Mac a login agent starts Dia with port 9223, so the port is normally up.
 
 `browserctrl launch <browser> --user-data-dir <dir>` instead starts a separate instance on its own
 profile and leaves the user's running browser untouched. Chrome 136+ refuses a debug port on the real

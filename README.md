@@ -249,7 +249,7 @@ browserctrl talks to Chromium browsers (Chrome, Dia, Brave, Edge, Chromium, Arc)
 
 - **Your normal Chrome, on any OS:** open `chrome://inspect/#remote-debugging` and switch the toggle on. Chrome asks you to allow each new connection.
 - **A separate profile, on any OS:** `browserctrl launch chrome` starts a separate Chrome with its own empty profile and the debugging port on (on macOS add `--user-data-dir <folder>`). On Linux and Windows this is how `launch` always works, and it never touches a browser you already have open. By hand, it is the same as running the browser with `--remote-debugging-port=9222 --user-data-dir=<a new folder>`, then using `--port 9222`. Sign in inside that profile if you need to.
-- **macOS, other browsers:** `browserctrl launch dia` (or `brave`, `edge`, `chromium`, `arc`) quits that browser and reopens it with the port on, so only run it when you are happy to restart it. Chrome 136 and later refuses a debugging port on its real profile, so use the toggle or `--user-data-dir` there.
+- **macOS, other browsers:** `browserctrl launch dia` (or `brave`, `edge`, `chromium`, `arc`) starts that browser with the port on. It never quits a running browser: if the port already answers it attaches, and if the browser is running without the port it refuses, so quit it yourself first. Chrome 136 and later refuses a debugging port on its real profile, so use the toggle or `--user-data-dir` there.
 - **Safari:** enable Settings > Advanced > Show features for web developers, then Settings > Developer > Allow remote automation and external agents. browserctrl does not enable this for you.
 
 ### 3. Connect your agent
