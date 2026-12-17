@@ -89,3 +89,21 @@ returns `{ kind }`) and `cli(args, api)` (`browserctrl captcha <name> …`). The
 decides which sites it may act on; a solver that defeats a bot check can break a
 site's terms, so keep it to sites the user chose. `browserctrl captcha plugins`
 lists what is installed.
+
+## Site notes
+
+### Intralinks (SS&C) / DealCentre
+
+- Sign-in is autofilled by the password manager: `services.intralinks.com` redirects to
+  `iam.intralinks.com`, and the prefilled credentials go through with Next/Sign in. Never
+  type, copy or store the password; after login the avatar shows the account initials.
+- A deal lives at `deals.intralinks.com/dealcentre/deals/<deal-id>/contents/diligence/`.
+  The generic `services.intralinks.com/web` root can answer 403 for a signed-in account, so
+  use the deal link from an Intralinks notification email rather than the app root.
+- Index export: Diligence > Documents > Menu > Export Document List downloads an xlsx
+  directly to Downloads (Kind, Index, Name, Extension, Path, Size, Added By, Added On,
+  Modified On, Document URL). Reports > Standard Reports > Documents List also exports an
+  xlsx with Preparation and Diligence sheets. Neither includes a Version column, and
+  Document Properties has no version either.
+- Release status: Analytics > Reports > Standard Reports > Applied Permissions List >
+  Export gives per-document access per buyer group.
