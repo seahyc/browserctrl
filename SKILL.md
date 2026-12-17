@@ -82,6 +82,7 @@ First `browserctrl site <site or URL>`: its recipes (the site's own API) and flo
 | Every page of a paged list or log | one `do` with `--repeat 'click "Next"' --collect rows --out /tmp/rows.jsonl` |
 | The same steps on several tabs | `do --each-tab <id,id\|all-mine> '<step>' …` |
 | A file upload | `upload "$t" "Resume" ~/cv.pdf` |
+| A field or button inside a cross-origin iframe (Stripe, a payment or captcha widget) | `frame "$t" --list`, then `frame "$t" --target <id> --selector "<css>" --fill "<text>"` / `--click`; `--eval` or `--text` to read it |
 | A screenshot for a deck, with personal data blurred | `shot "$t" out.png --viewport 1440x900 --scale 2 --mask '<css>;<css>' --require-mask` ([details](references/reading-and-acting.md#screenshots-for-a-deck-or-document)) |
 | Details from several list items | `visit <links> --grep "<label>"` |
 | Controls whose names you can't guess | `read "$t"` once, then plan from the names it shows |
@@ -145,6 +146,22 @@ browserctrl do "$t" 'fill "Where" = "Cleveland"' 'key Enter' 'date 2026-10-17' \
   never go to Jev.
 
 Full syntax, blocks, variables and loops: [`do` reference](references/reading-and-acting.md#plan-several-steps-in-one-call-with-do).
+
+## Cross-origin iframes
+
+Stripe, payment widgets and some login forms put their fields in an out-of-process iframe.
+`read`, `click` and `fill` only see the top page, so list the iframes and work in one by its
+exact target id (a URL substring must be unique; `--list` shows the ids):
+
+```bash
+browserctrl frame "$t" --list
+browserctrl frame "$t" --target <id> --selector 'input[name=taxId]' --fill 'M90375012G'
+browserctrl frame "$t" --target <id> --selector 'button[type=submit]' --click
+browserctrl frame "$t" --target <id> --eval 'document.title'
+```
+
+`--fill` and `--click` send real CDP input events in the iframe's own viewport; `--text` reads
+its text. The fill result reports `valueLength`, not the value.
 
 ## Admin consoles and data
 

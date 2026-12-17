@@ -294,6 +294,8 @@ function usage() {
                        --recover reloads a page that stopped responding and reads it again
     browserctrl html <tab> [selector]
     browserctrl eval <tab> <js>
+    browserctrl frame <tab> --list | --match <url> | --target <id>  work inside a cross-origin iframe:
+                       [--selector <css> --fill <text>|--click] [--eval <js>|--text]
 
   Act by the name you see (exact name, else Jev, as in do; exit 3 when unsure, 5 for a committing click without --commit):
     browserctrl click <tab> "Save"        browserctrl fill <tab> "Search" "aeron"      browserctrl select <tab> "Country" "Singapore"
@@ -1801,6 +1803,68 @@ const main = async () => {
         const tip = evalHint(expr, tab.id);
         if (tip && !quiet) console.error(`hint: ${tip}`);
         return out(res);
+      }
+      case 'frame': {
+        // An out-of-process iframe is its own CDP target. Work in its session:
+        // select it by URL substring, or exactly by target id after --list.
+        const spec = flags.target || flags.match || flags.url;
+        if (flags.list) {
+          const { targetInfos } = await conn.browser('Target.getTargets');
+          const frames = targetInfos.filter(t => t.type === 'iframe' && (!spec || String(t.url || '').includes(spec)));
+          if (flags.json) return out(frames.map(t => ({ targetId: t.targetId, url: t.url })));
+          if (!frames.length) return say('No iframe targets.');
+          return say(frames.map(t => `${t.targetId}  ${t.url}`).join('\n'));
+        }
+        if (!spec) throw new Error('Usage: browserctrl frame <tab> --match <url substring> | --target <id> [--list] [--eval <expression>] [--selector <css> --fill <text>|--click] [--text]');
+        const frameSend = (method, params = {}, ms = timeoutMs) =>
+          conn.send(targetId, method, params, ms, { frame: spec });
+        const evalInFrame = async expression => {
+          const r = await frameSend('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+          if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'The iframe expression failed.');
+          return r.result?.value;
+        };
+        const point = async selector => {
+          const expr = `(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,tag:e.tagName,type:e.type};})()`;
+          const p = await evalInFrame(expr);
+          if (!p) throw new Error(`No element matches ${JSON.stringify(selector)} in the iframe.`);
+          return p;
+        };
+        const press = async ({ x, y }) => {
+          await frameSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+          await frameSend('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+          await frameSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+        };
+        if (flags.fill !== undefined) {
+          if (typeof flags.fill !== 'string') throw new Error('--fill needs a value.');
+          const selector = flags.selector || positional[2];
+          if (!selector) throw new Error('--fill needs --selector <css>.');
+          const p = await point(selector);
+          if (p.tag === 'SELECT' || p.tag === 'INPUT' && /^(checkbox|radio|file)$/i.test(p.type)) throw new Error(`${p.tag} ${p.type || ''} is not a text field; use --eval.`);
+          await press(p);
+          await evalInFrame(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return false;e.focus();if(e.select)e.select();else if(e.setSelectionRange)e.setSelectionRange(0,(e.value||'').length);return true;})()`);
+          await frameSend('Input.insertText', { text: flags.fill });
+          return out({ frame: spec, selector, filled: true, valueLength: flags.fill.length });
+        }
+        if (flags.click) {
+          const selector = flags.selector || positional[2];
+          if (!selector) throw new Error('--click needs --selector <css>.');
+          await press(await point(selector));
+          return out({ frame: spec, selector, clicked: true });
+        }
+        if (flags.text) {
+          const selector = flags.selector || positional[2];
+          const value = await evalInFrame(selector ? `(()=>{const e=document.querySelector(${JSON.stringify(selector)});return e?e.innerText:'';})()` : `document.body?document.body.innerText:''`);
+          return out(flags.json ? { frame: spec, text: value } : value);
+        }
+        if (flags.eval !== undefined) {
+          const expr = typeof flags.eval === 'string' ? flags.eval : positional.slice(2).join(' ');
+          if (!expr) throw new Error('--eval needs an expression.');
+          const value = await evalInFrame(expr);
+          return out(value === undefined ? null : value);
+        }
+        const url = await evalInFrame('location.href');
+        const title = await evalInFrame('document.title');
+        return out({ frame: spec, url, title });
       }
       case 'act': {
         let raw = flags.steps ?? positional.slice(2).join(' ');
