@@ -1810,7 +1810,22 @@ const main = async () => {
         const spec = flags.target || flags.match || flags.url;
         if (flags.list) {
           const { targetInfos } = await conn.browser('Target.getTargets');
-          const frames = targetInfos.filter(t => t.type === 'iframe' && (!spec || String(t.url || '').includes(spec)));
+          const inTab = async frameId => {
+            const seen = new Set();
+            let current = frameId;
+            while (current && !seen.has(current)) {
+              seen.add(current);
+              const { targetInfo } = await conn.browser('Target.getTargetInfo', { targetId: current });
+              if (!targetInfo) return false;
+              if (targetInfo.targetId === targetId) return true;
+              current = targetInfo.parentId || targetInfo.parentFrameId;
+            }
+            return false;
+          };
+          const frames = [];
+          for (const t of targetInfos.filter(t => t.type === 'iframe' && (!spec || String(t.url || '').includes(spec)))) {
+            if (await inTab(t.targetId)) frames.push(t);
+          }
           if (flags.json) return out(frames.map(t => ({ targetId: t.targetId, url: t.url })));
           if (!frames.length) return say('No iframe targets.');
           return say(frames.map(t => `${t.targetId}  ${t.url}`).join('\n'));
