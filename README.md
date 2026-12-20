@@ -363,7 +363,7 @@ Recordings in the default folder are capped at 1 GB in total (oldest deleted fir
 
 ### Sharing a browser safely
 
-The CLI and Python client share one long-lived connection per browser debugging port, so console messages and network errors stay available across commands. Agents claim a tab while they work on it; claims expire after 15 minutes unless renewed. Claims coordinate agents that use browserctrl, but they don't hide your browser data or control other tools. `browserctrl activity --browser chrome` shows who owns which tab and what they're doing, and `activity pause --owner <id>` pauses an agent.
+The CLI and Python client share one long-lived connection per browser debugging port, so console messages and network errors stay available across commands. Agents claim a tab while they work on it; claims expire after 15 minutes unless renewed. Claims coordinate agents that use browserctrl, but they don't hide your browser data or control other tools. `browserctrl activity --browser chrome` shows who owns which tab and what they're doing, and `activity pause --owner <id>` pauses an agent. `browserctrl gc` closes the tabs agents leave behind (their session ended, or nobody touched them for 2 hours) and duplicate tabs, and never closes claimed, focused or keep-rule tabs ([details](references/tabs-and-browser.md#cleaning-up-tabs-browserctrl-gc)).
 
 browserctrl supports Chromium browsers (Chrome, Dia, Brave, Edge, Chromium, Arc) on macOS, Linux and Windows, and Firefox-family browsers (Firefox, Camoufox) over WebDriver BiDi with the shared command set. An optional extension adds tab groups and other browser-level features; Dia also has native controls for dormant tabs. Details and test evidence are in [compatibility](docs/compatibility.md).
 

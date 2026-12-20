@@ -1,0 +1,16 @@
+# browserctrl gc for one browser: closes tabs agents left behind and duplicate tabs.
+# Instance = the browser name (chrome, brave, ...). Install with the timer:
+#   cp browserctrl-gc@.service browserctrl-gc@.timer ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now browserctrl-gc@chrome.timer
+# Settings (keep rules, ttl, unowned tabs): <config>/gc.json, see `browserctrl where`.
+[Unit]
+Description=browserctrl gc: close stale agent tabs in %i
+
+[Service]
+Type=oneshot
+Environment=BROWSERCTRL_AGENT_ID=browserctrl-gc
+Environment=BROWSERCTRL_AGENT_LABEL=gc
+Environment=PATH=%h/.local/bin:%h/.local/node24/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/browserctrl gc --browser %i
+TimeoutStartSec=120
+Nice=10

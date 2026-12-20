@@ -10,7 +10,9 @@ import * as timing from '../lib/client-timing.mjs';
 import { listBrowsers, requireBrowser, httpGetJson } from '../lib/discovery.mjs';
 import { relaunchWithDebugPort, planLaunch, planDirectLaunch, startDetached, realProfileLaunchDecision } from '../lib/launch.mjs';
 import { safariCLI } from '../lib/safari-frontend.mjs';
-import { BROWSERS } from '../lib/env.mjs';
+import { BROWSERS, PORT_TO_KEY } from '../lib/env.mjs';
+import * as gc from '../lib/gc.mjs';
+import * as opened from '../lib/opened.mjs';
 import { diagnose } from '../lib/diagnostics.mjs';
 import { captureConnections } from '../lib/connection-capture.mjs';
 import * as ops from '../lib/ops.mjs';
@@ -390,6 +392,11 @@ function usage() {
     browserctrl group --url <substr>[,<substr>...] [--title T] [--color blue]
     browserctrl ungroup --url <substr>[,<substr>...]
     browserctrl claims [--browser dia]       browserctrl release [<tab>|--mine]
+    browserctrl gc --browser chrome [--dry-run] [--ttl 2] [--orphan-grace 30] [--unowned-ttl H] [--no-dedupe] [--json]
+                                             close tabs agents left behind: their session ended (after --orphan-grace
+                                             minutes) or idle past --ttl hours; and duplicate tabs of one address. Never
+                                             claimed, marked, aliased or focused tabs, a profile's last tab, or keep rules
+                                             (Lark messenger, Grafana, Kibana, Metabase, Gemini + "keep" in <config>/gc.json)
     browserctrl use <tab> [--json]           this agent's current tab on this browser (open sets it too); commands then take
                                              "." for the tab or leave it out: browserctrl text, browserctrl click "Save".
                                              use alone prints it (exit 1 if none); use --clear forgets it. Per
@@ -1502,6 +1509,42 @@ const main = async () => {
           })
           .join('\n') || '(no tabs)',
       );
+    }
+    if (cmd === 'gc') {
+      // Close tabs agents left behind, and duplicates (lib/gc.mjs). --dry-run only reports.
+      const hours = v => (v === undefined ? undefined : Number(v));
+      const settings = gc.loadSettings(PORT_TO_KEY[port], { overrides: {
+        ttlHours: hours(flags.ttl), orphanGraceMinutes: hours(flags['orphan-grace']),
+        unownedTtlHours: hours(flags['unowned-ttl']), dedupe: flags['no-dedupe'] ? false : undefined,
+      } });
+      for (const [k, v] of [['ttl', settings.ttlHours], ['orphan-grace', settings.orphanGraceMinutes], ['unowned-ttl', settings.unowned.ttlHours]]) {
+        if (!Number.isFinite(v) || v < 0) throw exitError(`--${k} takes a number (hours, or minutes for --orphan-grace)`, EXIT.USAGE);
+      }
+      const rows = await ops.tabs(conn, { focus: true });
+      const { seen } = opened.sync(port, rows);
+      const ledger = new Map(opened.list(port).map(o => [o.targetId, o]));
+      const table = opened.processTable();
+      const result = gc.plan({
+        tabs: rows.map(t => ({ ...t, claimed: Boolean(t.claimedBy) })),
+        opened: ledger, seen, settings, alive: s => opened.sessionAlive(s, table),
+      });
+      const closed = [], failed = [];
+      if (!flags['dry-run']) {
+        for (const t of result.close) {
+          try { await ops.closeTab(conn, t.targetId); currentTab.clear(port, { targetId: t.targetId }); closed.push(t); }
+          catch (e) { failed.push({ ...t, error: e.message.split('\n')[0] }); }
+        }
+      }
+      const report = { dryRun: Boolean(flags['dry-run']), settings: settings.file, [flags['dry-run'] ? 'wouldClose' : 'closed']: flags['dry-run'] ? result.close : closed, failed, kept: result.kept };
+      if (flags.json) return out(report);
+      const line = t => `  ${t.id}  ${(t.title || '').slice(0, 34).padEnd(34)}  ${t.url.slice(0, 48).padEnd(48)}  ${t.why}`;
+      const gone = flags['dry-run'] ? result.close : closed;
+      return out([
+        `${flags['dry-run'] ? 'would close' : 'closed'} ${gone.length} of ${rows.length} tabs (settings: ${settings.file})`,
+        ...gone.map(line),
+        ...(failed.length ? [`could not close ${failed.length}:`, ...failed.map(t => `${line(t)}  (${t.error})`)] : []),
+        `kept ${result.kept.length}:`, ...result.kept.map(line),
+      ].join('\n'));
     }
     if (cmd === 'marks') {
       const rows = state.marks(port);

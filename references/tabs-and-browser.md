@@ -146,6 +146,49 @@ duplicate URLs, or multiple tabs), cleanup fails safely and retains ownership;
 close that private window normally. Local native-window cleanup does not apply
 to forwarded/custom endpoints. Use a fresh CLI process after updating this code.
 
+### Cleaning up tabs: `browserctrl gc`
+
+Close your own tabs when you are done (`browserctrl close <tab>`); `gc` is the safety net
+for the ones left behind. `open` records who opened each tab and from which agent session:
+the nearest Claude Code, Codex, opencode or Gemini CLI process, or else the outermost shell
+of the calling script. Every claim afterwards counts as a touch. The ledger is
+`<state>/opened.json` (`browserctrl where`), and `tabs --json` shows it as `openedBy`.
+
+`browserctrl gc --browser chrome` then closes:
+
+- a tab an agent opened whose session has ended, once nobody has touched it for 30 minutes
+  (`--orphan-grace` minutes; long enough for a person to finish a handed-over sign-in);
+- a tab an agent opened that nobody has touched for 2 hours (`--ttl` hours), session alive or not;
+- duplicates: tabs at the same address (the fragment is ignored), or on the same sign-in page
+  with different return addresses, down to the one used most recently;
+- with `unowned.close` set for that browser, a tab no agent opened that has stayed on one
+  address for `unowned.ttlHours` (default 24). It is off by default, so a person's own tabs
+  in Dia or Chrome are never touched; turn it on for a shared agent browser.
+
+It never closes a claimed, marked, aliased or focused tab, a profile's last tab (closing it
+could close the browser), or a tab matching a keep rule. The default keep rules are Lark
+messenger, Grafana, Kibana, Metabase and Gemini. `--dry-run` lists what would close and why;
+`--json` gives the same as one object.
+
+Settings live in `<config>/gc.json`, with per-browser overrides. A keep rule is a substring
+of the address, or `/regex/`:
+
+```json
+{
+  "keep": ["mail.google.com", "/^https://calendar\\./"],
+  "ttlHours": 2,
+  "orphanGraceMinutes": 30,
+  "dedupe": true,
+  "dedupeKept": false,
+  "unowned": { "close": false, "ttlHours": 24 },
+  "browsers": { "chrome": { "unowned": { "close": true, "ttlHours": 6 } } }
+}
+```
+
+On Linux, `scripts/linux/browserctrl-gc@.{service,timer}` run it every 15 minutes for one
+browser: copy both to `~/.config/systemd/user/`, then
+`systemctl --user enable --now browserctrl-gc@chrome.timer`.
+
 ### Browser profiles
 
 One debug port serves every profile of that browser (Work, Personal, ...).
