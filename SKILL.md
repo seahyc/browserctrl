@@ -192,7 +192,11 @@ For a username, password or authenticator code, use agent-vault's approved crede
 Never fetch values into agent context or enter them through `fill`, `type`, `do` or JavaScript.
 Read [protected field fill](references/vault-fill.md) first: the owner approves an item for a set
 of websites, and each call fills one field in a tab and element you choose, so a multi-step login
-is fill, click Next, fill. Open a new tab for the login; a user's tab with history is refused.
+is fill, click Next, fill. Open a new tab for the login with `open <url> --id --for-vault` (it is
+claimed by `agent-vault-fill`, the identity the fill runs as); a user's tab with history is refused.
+`browserctrl login-test --operation OP --url URL --client FILE --json` runs a whole sign-in test for one
+item (one attempt, stops at 2FA, never retries) and classifies it signed_in, rejected, needs_2fa,
+no_login_form, origin_mismatch or unclear.
 After a fill the tab refuses `eval`, `shot` and capture until it closes or reaches a clean page;
 reads still work, with values redacted. For Safari, read the Safari section of
 [vault entry](references/vault-entry.md#safari-27). A tab claim is not vault permission, and

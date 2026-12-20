@@ -21,14 +21,20 @@ generated fresh for each call.
 1. Select the browser explicitly. Keep one stable `BROWSERCTRL_AGENT_ID` for both
    your browserctrl commands and the broker's invocation. The target tab must be
    claimed by that id or unclaimed.
-2. Open a new tab for the login (`open <url>`) and navigate it to the sign-in
+2. Open a new tab for the login as the fill's own identity:
+   `browserctrl open <url> --id --for-vault --json` (the tab is claimed by
+   `agent-vault-fill`, which the executor runs as; any other owner gets
+   `tab_not_owned`). Run your later commands on it with
+   `--agent-id agent-vault-fill`. Navigate it to the sign-in
    page. The first fill refuses a tab that has earlier history and was not
    opened through browserctrl (`tab_not_dedicated`), because lifting the taint
    resets the tab's history. Read the page (`read`) to
    get a ref for the input, or choose a CSS selector that matches exactly one
    element.
-3. Call the approved lease with `tab_id` (the full target ID, not a prefix),
-   `element` (`@e12`, `e12`, `ref_3`, or CSS) and `field`.
+3. Call the approved lease with `tab_id` (the full target ID, or the unique
+   prefix `open --id` prints; a prefix that fits two tabs is `tab_ambiguous`),
+   `element` (`@e12`, `e12`, `ref_3`, or CSS) and `field`. Every browserctrl
+   command takes the same ref spellings (`click @e12`, `click e12`, `click ref_3`).
 4. Check the receipt. Then click Next or Sign in yourself with an ordinary
    `click`; a fill never submits. Repeat for the next step: username, Next,
    password, Next, TOTP.
@@ -58,11 +64,11 @@ executor should build its stdin request: one JSON line, at most 32 KiB.
 | Field | Rule |
 | --- | --- |
 | `version` | `2` (`1` selects [v1](vault-entry.md)) |
-| `request_id` | 16–128 of `A-Z a-z 0-9 _ -`; single use, journalled as a hash shared with v1 |
+| `request_id` | 16–128 of `A-Z a-z 0-9 _ -`; single use, journalled as a hash shared with v1. The broker accepts 1–128, so an id of 1–15 characters passes it and is refused here with `invalid_request_id_length` |
 | `deadline` | Unix seconds, in the future and at most 120 s away; cap it by TOTP expiry |
 | `destination.browser` | A configured Chromium browser name, such as `dia` |
 | `destination.origins` | 1–8 distinct exact HTTPS origins |
-| `destination.tab_id` | Exact full target ID, 8–128 characters |
+| `destination.tab_id` | The full target ID, or a unique prefix of it (8–128 characters) |
 | `destination.element` | Ref or CSS selector, at most 512 characters |
 | `field` | `username`, `password` or `totp` |
 | `value` | The one resolved value, 1–8192 characters |
@@ -81,6 +87,25 @@ reused ID gets `request_already_used`. A daemon that cannot take the request
 (an old version, a busy or blocked one) gives `daemon_refused` with no input
 attempted. After an uncertain result, look at the page before retrying under a
 new ID.
+
+## Refusal codes before any input
+
+A request that is malformed gets one fixed code per kind of mistake (no input attempted, request id unused):
+
+| Code | Fix |
+| --- | --- |
+| `invalid_request` | wrong version, a missing or extra key |
+| `invalid_request_id_length` | the request id must be 16–128 characters |
+| `invalid_request_id` | the request id has a character outside `A-Za-z0-9_-` |
+| `invalid_deadline` | the deadline must be in the future and at most 120 s away |
+| `invalid_destination`, `invalid_browser`, `invalid_origins` | the destination's shape, browser name, or origins |
+| `invalid_tab` | `tab_id` is not 8–128 characters of `A-Za-z0-9_-` |
+| `invalid_element` | `element` is empty or longer than 512 characters |
+| `invalid_fields` | the field name or value |
+| `tab_not_found`, `tab_ambiguous` | no page, or several pages, start with that `tab_id` |
+| `tab_not_owned` | the tab is claimed by another identity: open it with `open --for-vault` |
+
+Older pinned copies of the driver answer `invalid_request` for all of the first group.
 
 ## Checks before input
 
@@ -162,6 +187,40 @@ full target ID. The daemon checks that the tab is gone before it clears the mark
 A daemon holding taints refuses a stop, and waits with an upgrade: it keeps serving
 commands and restarts on the new code by itself once the taints are lifted (a taint
 on a tab that has since closed is dropped first).
+
+## A sign-in test for one item: `login-test`
+
+`browserctrl login-test --operation OP --url URL --client FILE --json` runs the whole sequence
+for one vault item and says what the site did. It never sees a value: it opens the URL in a clean
+tab owned by `agent-vault-fill`, finds the fields, and fills each one only through
+`agent-vault task call` (the broker resolves the value, the driver types it).
+
+```bash
+BROWSERCTRL_BROWSER=chrome browserctrl login-test \
+  --operation personal.acme.login.v1 --url https://acme.example.com/login \
+  --client /abs/private/client.json --json
+```
+
+| `outcome` | Meaning |
+| --- | --- |
+| `signed_in` | the password was accepted and the page moved on (the page is never quoted) |
+| `rejected` | the site said the credentials are wrong |
+| `needs_2fa` | the password was accepted; a second factor is asked for and is not entered |
+| `no_login_form` | no username or password field; nothing was unlocked or filled |
+| `origin_mismatch` | the page ended on an origin the operation does not approve (`final_origin` says which); nothing was unlocked or filled |
+| `unclear` | none of these: `title` and `text_head` say what the page shows |
+| `open_failed`, `unlock_failed`, `unlock_timeout`, `fill_failed`, `fill_indeterminate` | an operational failure (exit 6); `detail` carries the fixed code |
+
+- **One attempt per item, never a retry.** A failed or uncertain fill is reported and stops the run.
+- **Redirects are resolved first.** `final_url`, `final_origin` and `redirected` say where the page
+  really is. When the operation's approved origins can be read (from the installation policy, or
+  `--origins https://a,https://b`) a mismatch stops the run before the owner is asked for Touch ID.
+- **Unlock:** by default it runs `task prepare --method touchid` for the item once a form is found, and
+  `task cancel` at the end. `--unlock none` expects the operation already prepared.
+- **Submit:** the button after the password field in page order, never the site header's; Enter if
+  there is none. A "Log in with Email" step is opened first; a username-first page gets Next, then the
+  password.
+- `--agent-vault CMD` names a different `agent-vault` command; `--keep-tab` leaves the tab open.
 
 ## Protected capture (v3)
 

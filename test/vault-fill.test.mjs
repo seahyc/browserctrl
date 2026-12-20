@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {testPort, validateVaultFill, elementSpec, createRedactor, containsSecret, createFillGate, daemonTrusted, trustedRoots, submitVaultFill} from '../lib/vault-fill.mjs';
+import {invalidCode, resolveFillTab, testPort, validateVaultFill, elementSpec, createRedactor, containsSecret, createFillGate, daemonTrusted, trustedRoots, submitVaultFill} from '../lib/vault-fill.mjs';
 import {runtimePath} from '../lib/env.mjs';
 import {fileURLToPath} from 'node:url';
 
@@ -26,7 +26,35 @@ test('v2 request validation is exact and bounded',()=>{
     r=>r.field='otp', r=>r.field='__proto__', r=>r.value='', r=>r.value='x'.repeat(8193), r=>r.value=123,
   ];
   for(const change of bad) assert.throws(()=>validateVaultFill(request(change)),undefined,change.toString());
+  // Each kind of mistake has its own fixed code, so the caller can tell which part to fix.
+  const code=change=>{try{validateVaultFill(request(change));}catch(e){return invalidCode(e);}return null;};
+  assert.equal(code(r=>r.request_id='short'),'invalid_request_id_length');
+  assert.equal(code(r=>r.request_id='x'.repeat(129)),'invalid_request_id_length');
+  assert.equal(code(r=>r.request_id='has space and more chars'),'invalid_request_id');
+  assert.equal(code(r=>r.request_id=7),'invalid_request_id');
+  assert.equal(code(r=>r.deadline=Date.now()/1000-1),'invalid_deadline');
+  assert.equal(code(r=>r.destination.browser='safari'),'invalid_browser');
+  assert.equal(code(r=>r.destination.tab_id='short'),'invalid_tab');
+  assert.equal(code(r=>r.destination.tab_id='has space in it'),'invalid_tab');
+  assert.equal(code(r=>r.destination.element=''),'invalid_element');
+  assert.equal(code(r=>r.destination.element='x'.repeat(513)),'invalid_element');
+  assert.equal(code(r=>r.destination.origins=['http://example.com']),'invalid_origins');
+  assert.equal(code(r=>r.destination.extra='x'),'invalid_destination');
+  assert.equal(code(r=>r.field='otp'),'invalid_fields');
+  assert.equal(code(r=>r.extra=1),'invalid_request');
+  assert.equal(invalidCode(Error('anything else')),'invalid_request');
   assert.equal(validateVaultFill(request(r=>{r.destination.origins=Array.from({length:8},(_,i)=>`https://a${i}.example.com`);r.value='x'.repeat(8192);r.deadline=Date.now()/1000+119;})).version,2);
+});
+
+test('a fill names its tab by the full target id or a unique prefix of it',()=>{
+  const infos=[{targetId:'ABCDEF1234567890',type:'page'},{targetId:'ABCDEF9999999999',type:'page'},{targetId:'ZZ00112233445566',type:'page'},{targetId:'ZZ00112299999999',type:'service_worker'}];
+  assert.deepEqual(resolveFillTab(infos,'ABCDEF1234567890'),{targetId:'ABCDEF1234567890'});
+  assert.deepEqual(resolveFillTab(infos,'ZZ001122'),{targetId:'ZZ00112233445566'});
+  assert.deepEqual(resolveFillTab(infos,'ABCDEF12'),{targetId:'ABCDEF1234567890'});
+  assert.deepEqual(resolveFillTab(infos,'ABCDEF99'),{targetId:'ABCDEF9999999999'});
+  assert.deepEqual(resolveFillTab(infos,'ABCDEF1234567890'.slice(0,6)+'xx'),{code:'tab_not_found'});
+  assert.deepEqual(resolveFillTab(infos,'ABCDEF'),{code:'tab_ambiguous'});
+  assert.deepEqual(resolveFillTab(infos,'QQQQQQQQ'),{code:'tab_not_found'});
 });
 
 test('element names refs with or without @, otherwise CSS',()=>{
@@ -277,9 +305,9 @@ test('driver fails closed with daemon_untrusted and sends nothing',async()=>{
 
 test('stdio driver dispatches v2 and never echoes a malformed value',()=>{
   const bin=fileURLToPath(new URL('../bin/browserctrl-vault.mjs',import.meta.url));
-  for(const r of [request(x=>x.extra='private-password-123'),request(x=>x.destination.origins=['http://example.com'])]) {
+  for(const [r,code] of [[request(x=>x.extra='private-password-123'),'invalid_request'],[request(x=>x.destination.origins=['http://example.com']),'invalid_origins'],[request(x=>x.request_id='short'),'invalid_request_id_length']]) {
     const child=spawnSync(process.execPath,[bin],{input:JSON.stringify(r),encoding:'utf8'});
-    assert.equal(child.status,0);assert.equal(child.stderr,'');assert.ok(!child.stdout.includes('private-password'));assert.equal(JSON.parse(child.stdout).code,'invalid_request');
+    assert.equal(child.status,0);assert.equal(child.stderr,'');assert.ok(!child.stdout.includes('private-password'));assert.equal(JSON.parse(child.stdout).code,code);
   }
 });
 
