@@ -123,7 +123,9 @@ test('session: nearest agent harness, else the outermost shell of a script; live
   assert.equal(opened.sessionAlive({ pid: 200, start: 'Mon Dec 21 09:00:00 2026' }, table), false); // reused pid
   assert.equal(opened.sessionAlive({ pid: 999, start: 'x' }, table), false);
   assert.equal(opened.sessionAlive(null, table), null);
-  assert.ok(opened.sessionOf().pid > 0); // the real process table
+  // The real process table (Windows has no ps: sessions are unknown there, and gc keeps such tabs until the ttl).
+  if (process.platform === 'win32') assert.equal(opened.sessionOf(), null);
+  else assert.ok(opened.sessionOf().pid > 0);
 });
 
 test('ledger: record, touch, list, sync drops closed tabs and tracks unowned ones', t => {
