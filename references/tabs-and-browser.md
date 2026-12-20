@@ -160,7 +160,8 @@ of the calling script. Every claim afterwards counts as a touch. The ledger is
   (`--orphan-grace` minutes; long enough for a person to finish a handed-over sign-in);
 - a tab an agent opened that nobody has touched for 2 hours (`--ttl` hours), session alive or not;
 - duplicates: tabs at the same address (the fragment is ignored), or on the same sign-in page
-  with different return addresses, down to the one used most recently;
+  with different return addresses, down to the one used most recently. A duplicate no agent
+  opened closes only when `unowned.close` is on;
 - with `unowned.close` set for that browser, a tab no agent opened that has stayed on one
   address for `unowned.ttlHours` (default 24). It is off by default, so a person's own tabs
   in Dia or Chrome are never touched; turn it on for a shared agent browser.
