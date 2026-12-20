@@ -100,6 +100,19 @@ test('protected field fill v2 in isolated HTTPS Chromium', {skip: !chromeBinary(
     await raw.browser('Target.closeTarget', {targetId: id});
   });
 
+  await t.test('a unique prefix of the target id names the tab (what `open --id` prints); bad requests get distinct codes', async () => {
+    const id = await tab('/');
+    const ok = await fill(id.slice(0, 8), '#user', 'username', USER);
+    assert.deepEqual(ok, {status: 'completed', verification: 'filled', input_attempted: true, action_may_have_run: false});
+    assert.equal(await ops.evaluate(conn, id, "document.querySelector('#user').value.length"), USER.length);
+    assert.equal((await fill('ZZZZZZZZ', '#user', 'username', USER)).code, 'tab_not_found');
+    const short = await submitVaultFill({version: 2, request_id: 'short-id', deadline: Date.now() / 1000 + 60, destination: {browser: 'dia', origins: [origin], tab_id: id, element: '#user'}, field: 'username', value: USER}, {port});
+    assert.deepEqual(short, {status: 'failed', verification: 'not_verified', input_attempted: false, action_may_have_run: false, code: 'invalid_request_id_length'});
+    assert.equal((await fill('x', '#user', 'username', USER)).code, 'invalid_tab');
+    assert.equal((await fill(id, '', 'username', USER)).code, 'invalid_element');
+    await raw.browser('Target.closeTarget', {targetId: id});
+  });
+
   await t.test('multi-step login: username, Next, password by ref into a React-style input, submit, taint lifts', async () => {
     const id = await tab('/?mode=clean');
     const user = await fill(id, '#user', 'username', USER);

@@ -66,6 +66,7 @@ if (redactionOn()) {
 }
 import { MAX_REPEATS } from '../lib/steps.mjs';
 import { PAGE_CAP } from '../lib/collect.mjs';
+import { isRef, refName } from '../lib/ref-syntax.mjs';
 import { resolve as resolveArgs, checkFlags, THEN_FLAGS, ACTION_FLAGS, MAX_PAUSE_MS } from '../lib/cli-flags.mjs';
 
 // Commands that act on a page take a still when their tab is being recorded; reads
@@ -137,7 +138,7 @@ function recoveryNote(rc) {
 function actionLabel(cmd, positional, flags) {
   // `click <tab> ref_9` and `fill <tab> ref_9 "text"` name their target positionally.
   const posTarget = TARGET_CMDS.has(cmd) && !flags.intent && !flags.ref && !flags.selector && positional[2] !== undefined &&
-    (/^(ref_\d+|e\d+)$/.test(String(positional[2])) || looksLikeSelector(String(positional[2]))) ? String(positional[2]) : '';
+    (isRef(positional[2]) || looksLikeSelector(String(positional[2]))) ? String(positional[2]) : '';
   const what = flags.intent ? `"${flags.intent}"` : flags.ref || flags.selector || posTarget || (flags.x !== undefined ? `(${flags.x}, ${flags.y})` : '');
   const value = flags.value ?? (['fill', 'type'].includes(cmd) ? positional.slice(posTarget ? 3 : 2).join(' ') : '');
   const rest = ['nav', 'key'].includes(cmd) ? positional[2] : cmd === 'act' ? (flags.steps ?? positional.slice(2).join(' ')) : '';
@@ -233,6 +234,8 @@ function usage() {
     browserctrl native-focus <native UUID> --browser dia  select and wake a native Dia tab
     browserctrl native-group --ids UUIDs --group-id N --browser dia [--dry-run] [--allow-focus]
     browserctrl doctor --browser dia                     read-only connection diagnosis (JSON)
+    browserctrl login-test --operation OP --url URL --client FILE [--origins A,B] [--unlock touchid|none] [--json]
+                       one sign-in attempt for a vault item, filled only through agent-vault task call: signed_in | rejected | needs_2fa | no_login_form | origin_mismatch | unclear
     browserctrl usage [--days 7] [--json]                summary of the local usage log: calls, chains, stops, latency (references/usage-log.md)
     browserctrl doctor --browser dia --watch-seconds 20   passive OS connection capture
     browserctrl doctor --fix --browser dia               self-heal: prune stale vault taints on closed tabs, release a stuck gate
@@ -374,7 +377,8 @@ function usage() {
     browserctrl cookies <tab>
 
   Tabs and claims:
-    browserctrl open <url> --browser dia [--anonymous] [--id]   open a tab (--id prints only its id: t=$(browserctrl open URL --id))
+    browserctrl open <url> --browser dia [--anonymous] [--id] [--for-vault]   open a tab (--id prints only its id: t=$(browserctrl open URL --id); with --json, {id, targetId, url, agent})
+                       --for-vault opens it as agent-vault-fill, the identity agent-vault's browser.fill runs as (else tab_not_owned)
     browserctrl visit <url|/path>... [--from <tab>] [--grep RE] [--then items] [--parallel 4]
                        open links in parallel background tabs, return matching lines or items, close them
     browserctrl open <url> --browser dia --anonymous            clean temporary session
@@ -1156,6 +1160,17 @@ const main = async () => {
     const id = agentId();
     return out(flags.json ? { agent: id, from: /^pid:/.test(id) ? 'parent process (set BROWSERCTRL_AGENT_ID or --agent-id to keep it across shell calls)' : flags['agent-id'] ? '--agent-id' : 'BROWSERCTRL_AGENT_ID' } : id);
   }
+  if (cmd === 'login-test') {
+    const { loginTest, summarize, isFailure } = await import('../lib/login-test.mjs');
+    const text = k => (typeof flags[k] === 'string' ? flags[k] : undefined);
+    const report = await loginTest({
+      operation: text('operation'), url: text('url'), client: text('client'), unlock: text('unlock'), policy: text('policy'), owner: text('owner'),
+      agentVault: text('agent-vault'), browser: flags.browser, port: flags.port, keepTab: Boolean(flags['keep-tab']),
+      origins: text('origins')?.split(',').map(s => s.trim()).filter(Boolean),
+    });
+    if (isFailure(report.outcome)) process.exitCode = EXIT.FAILED;
+    return out(flags.json ? report : summarize(report));
+  }
   if (cmd === 'where') {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
     return out({ install: root, stdio: path.join(root, 'bin', 'stdio.mjs'), ...dirs });
@@ -1632,7 +1647,8 @@ const main = async () => {
       currentTab.set(port, res.targetId);
       // --id: only the new tab's id, for t=$(browserctrl open URL --id)
       usageLog.noteUsage({ host: positional[1], tab: res.targetId });
-      out(flags.id ? res.id : res);
+      if (flags['for-vault']) console.error(`(tab ${res.id} is claimed by ${agentId()}: run the commands that use it, and agent-vault's browser.fill, as that identity: --agent-id ${agentId()} or BROWSERCTRL_AGENT_ID=${agentId()}; fill's tab_id takes the id printed here or the full target id)`);
+      out(flags.id ? (flags.json ? { id: res.id, targetId: res.targetId, url: res.url, agent: agentId() } : res.id) : res);
       return await thenAfter(conn, port, res.targetId);
     }
 
@@ -1645,7 +1661,7 @@ const main = async () => {
     }
 
     const target = {
-      ref: flags.ref,
+      ref: refName(flags.ref),
       selector: flags.selector,
       x: flags.x !== undefined ? Number(flags.x) : undefined,
       y: flags.y !== undefined ? Number(flags.y) : undefined,
@@ -1662,7 +1678,7 @@ const main = async () => {
       const p = String(positional[2]);
       if (!p.trim()) throw new Error(`Usage: browserctrl ${cmd} ${tab.id} "<visible name>" | ref_N | "<css>": the target is empty (a shell variable that should hold it is unset?)`);
       const num = (v) => v !== undefined && /^-?\d+(\.\d+)?$/.test(String(v));
-      if (/^(ref_\d+|e\d+)$/.test(p)) target.ref = p;
+      if (isRef(p)) target.ref = refName(p);
       else if (num(p) && num(positional[3]) && cmd !== 'fill') { target.x = Number(p); target.y = Number(positional[3]); } // click <tab> 150 407
       else if (looksLikeSelector(p) || await selectorOnPage(conn, targetId, p)) target.selector = p;
       else if (/^i\d+$/.test(p)) throw new Error(`${p} is an item id from \`items\`, not a ref. Click the item by its text: browserctrl do ${tab.id} 'click "<the item's text>"', or use a ref_N from browserctrl read ${tab.id}.`);
@@ -1961,7 +1977,7 @@ const main = async () => {
         out(await withChanges(conn, targetId, () => ops.hover(conn, targetId, target)));
         return await thenAfter(conn, port, targetId);
       case 'drag':
-        return out(await ops.drag(conn, targetId, { from: { ref: flags.from }, to: { ref: flags.to } }));
+        return out(await ops.drag(conn, targetId, { from: { ref: refName(flags.from) }, to: { ref: refName(flags.to) } }));
       case 'type':
         out(await withChanges(conn, targetId, () => ops.type(conn, targetId, positional.slice(2).join(' '))));
         return await thenAfter(conn, port, targetId);
@@ -2008,7 +2024,7 @@ const main = async () => {
         const res = await ops.screenshot(conn, targetId, {
           path: positional[2],
           fullPage: Boolean(flags.full), emulateFocus: Boolean(flags['emulate-focus']),
-          ref: flags.ref,
+          ref: refName(flags.ref),
           selector: flags.selector,
           viewport: ops.parseViewport(flags.viewport),
           scale: ops.parseScale(flags.scale),
