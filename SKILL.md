@@ -211,6 +211,9 @@ protected capture saves it from the tab into a new vault item and taints the tab
 the CLI prints credential-shaped strings (provider token formats, `Bearer …`, free-standing
 high-entropy words) as `[redacted credential]`; a page's "Copy" button may copy a whole
 command with the secret in it, so don't paste the clipboard into a shell either.
+When a value the page builds must reach a file intact and unread (a kubeconfig from an API
+call, for example), use `eval <tab> '<js>' --out <file>`: the result goes straight to a 0600
+file, skips the redaction, and only its size is printed. `--force` replaces an existing file.
 
 ## Safety
 
