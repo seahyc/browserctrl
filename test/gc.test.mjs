@@ -66,10 +66,12 @@ test('duplicates close down to the most recently used one; sign-in pages match a
   const ledger = new Map([[tabs[0].targetId, touched(50 * M)], [tabs[1].targetId, touched(10 * M)], [tabs[2].targetId, touched(30 * M)]]);
   const r = plan({ tabs, opened: ledger, settings, now: NOW });
   assert.deepEqual(closedIds(r).filter(id => id.startsWith('IL')), ['IL010000', 'IL030000']); // IL02 was touched last
-  assert.equal(r.close.filter(t => t.id.startsWith('DOC')).length, 1);
+  assert.equal(r.close.filter(t => t.id.startsWith('DOC')).length, 0); // a person's own duplicates stay
+  const on = { ...settings, unowned: { close: true, ttlHours: 24 } };
+  assert.equal(plan({ tabs, opened: ledger, settings: on, now: NOW }).close.filter(t => t.id.startsWith('DOC')).length, 1);
   // Kept tabs are not deduplicated unless dedupeKept is set.
   assert.ok(!r.close.some(t => t.id.startsWith('LRK')));
-  const both = plan({ tabs, opened: ledger, settings: { ...settings, dedupeKept: true }, now: NOW });
+  const both = plan({ tabs, opened: ledger, settings: { ...settings, dedupeKept: true, unowned: { close: true, ttlHours: 24 } }, now: NOW });
   assert.equal(both.close.filter(t => t.id.startsWith('LRK')).length, 1);
   assert.equal(plan({ tabs, opened: ledger, settings: { ...settings, dedupe: false }, now: NOW }).close.length, 0);
 });
