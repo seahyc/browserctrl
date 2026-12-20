@@ -53,6 +53,7 @@ import * as recording from '../lib/recording.mjs';
 import { page } from '../lib/page/index.mjs';
 import { EXIT, exitCodeFor, exitError, safariResultCode } from '../lib/exit-codes.mjs';
 import { guardStream, redactionOn } from '../lib/credentials.mjs';
+import { writeEvalResult } from '../lib/eval-out.mjs';
 
 // Credential-shaped strings never reach the caller's terminal (lib/credentials.mjs): a page
 // that shows a new API token once would otherwise put it into read, text, eval and do output.
@@ -61,7 +62,7 @@ if (redactionOn()) {
   const onRedact = () => {
     if (noted) return;
     noted = true;
-    process.stderr.write('note: redacted credential-shaped text in this output. To keep a secret a page shows once, use agent-vault protected capture (references/vault-fill.md); BROWSERCTRL_REDACT=0 turns this off.\n');
+    process.stderr.write('note: redacted credential-shaped text in this output. To keep a secret a page shows once, use agent-vault protected capture (references/vault-fill.md); to keep an eval result intact without printing it, use eval --out <file>; BROWSERCTRL_REDACT=0 turns this off.\n');
   };
   guardStream(process.stdout, { onRedact });
   guardStream(process.stderr, { onRedact });
@@ -298,7 +299,10 @@ function usage() {
                        read, text and items first wait up to 8 s for skeletons/spinners to clear (--no-wait skips);
                        --recover reloads a page that stopped responding and reads it again
     browserctrl html <tab> [selector]
-    browserctrl eval <tab> <js>
+    browserctrl eval <tab> <js> [--out <file> [--force]]
+                       --out writes the result to <file> (mode 0600) and prints only its size, so a value
+                       you must keep but never see (a kubeconfig, a one-time token) skips the terminal and
+                       its redaction; refuses an existing file unless --force
     browserctrl frame <tab> --list | --match <url> | --target <id>  work inside a cross-origin iframe:
                        [--selector <css> --fill <text>|--click] [--eval <js>|--text]
 
@@ -1859,6 +1863,7 @@ const main = async () => {
       case 'eval': {
         const expr = positional.slice(2).join(' ');
         const res = await ops.evaluate(conn, targetId, expr, { timeoutMs, caller: true });
+        if (flags.out !== undefined) return say(writeEvalResult(flags.out, res, { force: Boolean(flags.force) }));
         const tip = evalHint(expr, tab.id);
         if (tip && !quiet) console.error(`hint: ${tip}`);
         return out(res);

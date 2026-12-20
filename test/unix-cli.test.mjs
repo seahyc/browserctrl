@@ -388,6 +388,17 @@ t('screenshot -o, goto, press, snapshot, fill --text and click --at do what they
   assert.equal(r.code, 0, r.stderr);
   r = await run(['eval', tab, 'document.querySelector("#q").value']);
   assert.equal(r.stdout.trim(), 'hello');
+  // eval --out keeps a credential-shaped value intact in a 0600 file and off the terminal.
+  const secretFile = path.join(TMP, 'eval-out.txt');
+  const secret = 'kubeconfig-u-7abc9xk2:' + 'Q7vK2mZp9LxR4tWb8NcY3hJd6FgS1aEu5oPq0iTnW8rB';
+  r = await run(['eval', tab, `'${secret}'`, '--out', secretFile]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fs.readFileSync(secretFile, 'utf8'), secret);
+  assert.ok(!(r.stdout + r.stderr).includes(secret.slice(-20)), 'the value is not printed');
+  assert.match(r.stderr, /Wrote \d+ bytes to .*content not printed/);
+  r = await run(['eval', tab, '1', '--out', secretFile]);
+  assert.notEqual(r.code, 0, 'an existing file is refused without --force');
+  assert.equal(fs.readFileSync(secretFile, 'utf8'), secret);
   r = await run(['press', tab, 'Tab', '--no-diff']);
   assert.equal(r.code, 0, r.stderr);
   const box = JSON.parse((await run(['eval', tab, 'JSON.stringify((r => [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)])(document.querySelector("#next").getBoundingClientRect()))'])).stdout.trim().replace(/^"|"$/g, '').replace(/\\"/g, '"'));
