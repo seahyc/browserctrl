@@ -1,5 +1,5 @@
 // CAPTURE_FIND names a selected display element (a span with no form control) by the one
-// <label> of its enclosing field, as consoles such as Lark's show an app secret.
+// <label> of its enclosing field, as consoles such as Lark's show an app secret (six levels deep).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { CAPTURE_FIND } from '../lib/vault-fill.mjs';
@@ -7,7 +7,7 @@ import { startHeadlessBrowser, TEST_PORT } from './helpers.mjs';
 
 const PAGE = `<!doctype html>
 <div class="field" id="f1"><div><label><div><span>App ID</span></div></label></div><div><span class="id">cli_x</span></div></div>
-<div class="field" id="f2"><div><label><div><span>App Secret</span></div></label><span class="tip">?</span></div><div><span class="code">abc</span></div></div>
+<div class="field" id="f2"><div><label><div><span>App Secret</span></div></label><span class="tip">?</span></div><div><div><div><div><div class="sc"><span class="code">abc</span></div></div></div></div></div></div>
 <div id="two"><label>One</label><label>Two</label><span class="both">x</span></div>
 <label for="tok">API token</label><input id="tok" readonly value="v">`;
 
