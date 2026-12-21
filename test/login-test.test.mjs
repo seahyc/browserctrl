@@ -72,7 +72,7 @@ test('request ids meet the fill contract, origins and policy are read safely', (
 
 // helpers.mjs gave this file its own BROWSERCTRL_HOME: the in-process connection and the CLI children share it.
 const HOME = process.env.BROWSERCTRL_HOME;
-const BASE_ENV = { ...process.env, BROWSERCTRL_HOME: HOME, BROWSERCTRL_AGENT_ID: 'someone-else', BROWSERCTRL_NOTIFY: '0', BROWSERCTRL_NOTES: 'off', BROWSERCTRL_CAPTURE: '0' };
+const BASE_ENV = { ...process.env, AGENT_VAULT_INSTALLATION: '/nonexistent/agent-vault/installation.json', BROWSERCTRL_HOME: HOME, BROWSERCTRL_AGENT_ID: 'someone-else', BROWSERCTRL_NOTIFY: '0', BROWSERCTRL_NOTES: 'off', BROWSERCTRL_CAPTURE: '0' };
 process.env.BROWSERCTRL_CAPTURE = '0'; // a fill is refused while capture runs
 for (const k of ['TYPESAFE_API_KEY', 'BROWSERCTRL_BROWSER', 'BROWSERCTRL_PORT']) delete BASE_ENV[k];
 const run = (args, env = {}) => new Promise((resolve, reject) => {

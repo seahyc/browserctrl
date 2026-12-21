@@ -384,7 +384,7 @@ function usage() {
 
   Tabs and claims:
     browserctrl open <url> --browser dia [--anonymous] [--id] [--for-vault]   open a tab (--id prints only its id: t=$(browserctrl open URL --id); with --json, {id, targetId, url, agent})
-                       --for-vault opens it as agent-vault-fill, the identity agent-vault's browser.fill runs as (else tab_not_owned)
+                       --for-vault opens it as the identity agent-vault's browser.fill runs as (else tab_not_owned): the installation's pinned owner, default agent-vault-fill
     browserctrl visit <url|/path>... [--from <tab>] [--grep RE] [--then items] [--parallel 4]
                        open links in parallel background tabs, return matching lines or items, close them
     browserctrl open <url> --browser dia --anonymous            clean temporary session
