@@ -254,7 +254,7 @@ browserctrl talks to Chromium browsers (Chrome, Dia, Brave, Edge, Chromium, Arc)
 
 ### 3. Connect your agent
 
-Put `browserctrl` on PATH using the install steps above. Any agent that can run terminal commands can use it. Check that the agent can run `browserctrl help`.
+Put `browserctrl` on PATH using the install steps above. Any agent that can run terminal commands can use it. Check that the agent can run `browserctrl help` (a short overview; `browserctrl help all` has every command and flag).
 
 **Agent skill.** Harnesses that load a `SKILL.md` need the package folder in their skills folder under the name `browserctrl`. A link or a copy both work. For example, Claude Code reads `~/.claude/skills`, and Codex and some other harnesses read `~/.agents/skills`:
 
@@ -270,7 +270,7 @@ From a clone, link the clone's folder instead. [SKILL.md](SKILL.md) is the short
 
 **Jev sends a little page text to TypeSafe.** When a `do` step, an `--intent` or a `check` names a control in words that are not its exact name, browserctrl asks Jev, a model run by [TypeSafe](https://typesafe.ai) at api.typesafe.ai, which control is meant. For that call it sends the page address, the page title, up to about 3,000 characters of the page's visible text, and each candidate control's role and name (with its current value, link path and nearby label when it has them). It sends no screenshot. Exact names, refs and CSS selectors never go to Jev, and they work with no key at all. Without a key, a step that needs Jev stops with a message saying so. The commit guard may also send one button label to Jev as a yes/no question (see below).
 
-Jev needs `TYPESAFE_API_KEY`, set either in the environment of the agent, or in a `jev.env` file in the config folder (`TYPESAFE_API_KEY=...`). `BROWSERCTRL_JEV_ENV` names another file. `BROWSERCTRL_JEV_LOG=<file>` writes every call's exact input and answer, so you can see what was sent.
+Jev needs `TYPESAFE_API_KEY`, set either in the environment of the agent, or in a `jev.env` file (`TYPESAFE_API_KEY=...`). browserctrl looks in its config folder, then the earlier `~/.config/browserctrl/jev.env`, then the jev CLI's `~/.config/jev/jev.env`; `BROWSERCTRL_JEV_ENV` names one file instead. `BROWSERCTRL_JEV_LOG=<file>` writes every call's exact input and answer, so you can see what was sent.
 
 **What stays on your machine.**
 
@@ -410,7 +410,7 @@ flowchart LR
     Shared -. optional .-> Ext[Extension for browser-level features]
 ```
 
-Full command usage: `browserctrl help`. See also [contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).
+Full command usage: `browserctrl help all` (topics: `browserctrl help <topic>`). See also [contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).
 
 ## Thanks
 

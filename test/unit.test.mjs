@@ -114,9 +114,12 @@ test('every command documented in SKILL.md and its references exists in the CLI'
   assert.deepEqual(missing, [], `SKILL.md documents commands the CLI does not implement: ${missing.join(', ')}`);
 });
 
-test('CLI help documents isolated anonymous tabs', () => {
-  const help = execFileSync(process.execPath, [path.join(ROOT, 'bin', 'browserctrl.mjs'), 'help'], { encoding: 'utf8' });
-  assert.match(help, /browserctrl open <url> --browser dia --anonymous/);
+test('CLI help documents isolated anonymous tabs in the full text; default help stays short', () => {
+  const root = path.join(ROOT, 'bin', 'browserctrl.mjs');
+  const help = execFileSync(process.execPath, [root, 'help'], { encoding: 'utf8' });
+  assert.ok(Buffer.byteLength(help) < 1500, `default help is ${Buffer.byteLength(help)} bytes`);
+  const all = execFileSync(process.execPath, [root, 'help', 'all'], { encoding: 'utf8' });
+  assert.match(all, /browserctrl open <url> --browser dia --anonymous/);
 });
 
 test('a stale DevToolsActivePort file does not report a dead browser as debuggable', async () => {

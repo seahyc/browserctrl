@@ -78,10 +78,24 @@ test('jevKey reads the environment first, then the private env file', () => {
 });
 
 test('without a key file the lookup uses jev.env in the config folder, never a personal checkout', () => {
-  try { jevKey({}); assert.fail('expected a missing-key error'); } catch (e) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jev-home-'));
+  try { jevKey({ HOME: home }); assert.fail('expected a missing-key error'); } catch (e) {
     assert.match(e.message, /jev\.env/);
     assert.doesNotMatch(e.message, /jev-ultrafast/);
   }
+});
+
+test('jevKey finds the jev CLI key file and the earlier browserctrl config file; BROWSERCTRL_JEV_ENV wins over both', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jev-home-'));
+  const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, 'xdg') };
+  const xdg = path.join(home, 'xdg');
+  fs.mkdirSync(path.join(xdg, 'jev'), { recursive: true });
+  fs.writeFileSync(path.join(xdg, 'jev', 'jev.env'), 'TYPESAFE_API_KEY=from-jev-cli\n');
+  assert.equal(jevKey(env).key, 'from-jev-cli');
+  fs.mkdirSync(path.join(xdg, 'browserctrl'), { recursive: true });
+  fs.writeFileSync(path.join(xdg, 'browserctrl', 'jev.env'), 'TYPESAFE_API_KEY=from-legacy\n');
+  assert.equal(jevKey(env).key, 'from-legacy', 'the browserctrl config folder comes before the jev CLI folder');
+  assert.throws(() => jevKey({ ...env, BROWSERCTRL_JEV_ENV: path.join(home, 'missing.env') }), /missing\.env/, 'an explicit JEV_ENV file is the only one tried');
 });
 
 test('a label cut through an emoji still makes a valid request', async () => {

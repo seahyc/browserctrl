@@ -5,7 +5,7 @@ description: Control explicitly selected Chromium browsers, Firefox/Camoufox (We
 
 # browserctrl
 
-Use the `browserctrl` CLI on PATH. `browserctrl help` lists every command and flag.
+Use the `browserctrl` CLI on PATH. `browserctrl help` is a short overview; `browserctrl help <topic>`, `browserctrl help <command>` (or `<command> --help`) and `browserctrl help all` cover the rest.
 
 ## Connect
 

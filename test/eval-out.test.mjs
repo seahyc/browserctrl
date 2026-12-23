@@ -45,3 +45,16 @@ test('--out without a file name is a usage error', () => {
   assert.throws(() => writeEvalResult(true, 'x'), /Usage: browserctrl eval/);
   assert.throws(() => writeEvalResult('', 'x'), /Usage: browserctrl eval/);
 });
+
+test('printed eval output is bounded and points at --out for the whole value', async () => {
+  const { boundEvalOutput, EVAL_PRINT_MAX } = await import('../lib/eval-out.mjs');
+  const big = 'x'.repeat(EVAL_PRINT_MAX + 200);
+  const cut = boundEvalOutput(big);
+  assert.ok(cut.length < big.length);
+  assert.match(cut, /^x+\n\[truncated 200 of \d+ characters; --out <file> writes the whole result\]$/);
+  assert.equal(boundEvalOutput('short'), 'short');
+  const obj = boundEvalOutput({ rows: Array.from({ length: 2000 }, (_, i) => ({ i, label: 'row' })) });
+  assert.equal(typeof obj, 'string');
+  assert.match(obj, /truncated \d+ of \d+ characters; --out <file>/);
+  assert.deepEqual(boundEvalOutput({ a: 1 }), { a: 1 }, 'small results stay structured');
+});

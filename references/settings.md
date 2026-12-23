@@ -41,7 +41,7 @@ There is no default browser. See [connecting.md](connecting.md).
 | `BROWSERCTRL_RECIPES` | `<config>/recipes` | Your own recipes. |
 | `BROWSERCTRL_TAPS` | `<config>/taps` | Tapped recipe repositories. |
 | `BROWSERCTRL_CAPTCHA_PLUGINS` | none | Comma list of captcha solver plugin files, besides those in `<config>/plugins/`. |
-| `BROWSERCTRL_JEV_ENV` | `<config>/jev.env` | File holding `TYPESAFE_API_KEY=...`. |
+| `BROWSERCTRL_JEV_ENV` | `<config>/jev.env`, then `~/.config/browserctrl/jev.env`, then `~/.config/jev/jev.env` | Files holding `TYPESAFE_API_KEY=...`; the first one with a key wins. Setting `BROWSERCTRL_JEV_ENV` reads only that file. |
 | `BROWSERCTRL_STATE_DIR` | `<state>` | Folder for the prefetch bookkeeping file only. |
 | `BROWSERCTRL_COOLDOWN` | `<state>/cooldown.json` | Sites cooling down after a challenge. |
 | `BROWSERCTRL_RECIPE_TABS` | `<state>/recipe-tabs.json` | Tabs recipes opened. |
@@ -81,7 +81,7 @@ Jev answers "which control does this step mean?" for names that are not exact. S
 | `TYPESAFE_API_KEY` | none | API key for api.typesafe.ai. Read from the environment, else from the Jev env file. Without it, exact names, refs and selectors still work and nothing is sent. |
 | `TYPESAFE_MODEL` | `jev-1.14.0` | Model name. Can also be set in the Jev env file. Screenshot grounding always uses pinned `jev-1.14.0`. |
 | `BROWSERCTRL_VISION` | `auto` | Screenshot fallback in `do` when text grounding cannot act. `off` disables it. |
-| `BROWSERCTRL_JEV_ENV` | `<config>/jev.env` | Another file to read the key from. |
+| `BROWSERCTRL_JEV_ENV` | see above | Another file to read the key from; when set, no other file is tried. |
 | `BROWSERCTRL_JEV_ENDPOINT` | `https://api.typesafe.ai/v1/systemone` | Another endpoint, for tests or a proxy. |
 | `BROWSERCTRL_JEV_LOG` | off | A file. Every Jev call's input and answer is appended, one JSON line each. Images log only their references and byte sizes. |
 

@@ -689,7 +689,7 @@ browserctrl shot <tab> /tmp/out.png            # add --full, or --ref ref_3 / --
 browserctrl console <tab>                      # console output + uncaught errors
 browserctrl network <tab> --failed             # 4xx/5xx and failed requests
 browserctrl cookies <tab>
-browserctrl text <tab> --max-text 8000         # bounded visible text (20,000 by default)
+browserctrl text <tab> --max-text 8000         # bounded visible text (8,000 by default; 0 = none)
 browserctrl text <tab> --match '评价|平台'      # only lines matching a case-insensitive regex; exit 1 if none (--count, -q)
 browserctrl text <tab> --region "Policy Document"            # a heading and what follows it, or a landmark: main, dialog, nav, aside "Filters"
 browserctrl text <tab> --from "Policy Document" --to "Grants" # from the first line containing one text to the next containing the other
@@ -784,8 +784,9 @@ browserctrl check <tab> [--expect "the price filter is open"] --browser dia
   a dialog and an empty state, plus `--expect`, from what is on screen. `check` runs the
   same checks alone. `--no-check` skips them. These are judgments; confirm the result
   you report.
-- Needs `TYPESAFE_API_KEY` in the environment, or in `jev.env` in the config folder
-  (`BROWSERCTRL_JEV_ENV` names another file). Jev (api.typesafe.ai) receives the intent, the page
+- Needs `TYPESAFE_API_KEY` in the environment, or in `jev.env` in browserctrl's config folder, the
+  earlier `~/.config/browserctrl/jev.env`, or the jev CLI's `~/.config/jev/jev.env`
+  (`BROWSERCTRL_JEV_ENV` names one file instead). Jev (api.typesafe.ai) receives the intent, the page
   address and title, the candidate elements' roles, names and links, and up to 3,000
   characters of on-screen text. Exact names, refs and selectors need no key and send nothing.
   [settings.md](settings.md) lists the Jev settings.
