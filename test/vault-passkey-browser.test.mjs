@@ -86,7 +86,7 @@ test('a hidden tab is selected first, and an unconfirmed cleanup keeps the hold'
       if (method === 'WebAuthn.getCredentials') return {credentials: []};
       return {};
     };
-    return createPasskeyGate({fillGate, send, sessionFor: async () => 'S', withInput: (t, s, f) => f(), recording: () => false, pollMs: 5,
+    return createPasskeyGate({fillGate, send, sessionFor: async () => 'S', withInput: (t, s, f) => f(), recording: () => false, pollMs: 5, settleMs: 0,
       reveal: async () => { calls.push('reveal'); revealed = true; return async () => { calls.push('restore'); }; }});
   };
   const request = () => ({version: 8, request_id: crypto.randomUUID(), deadline: Date.now() / 1000 + 0.4,
@@ -132,6 +132,8 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
   }
   const close = id => raw.browser('Target.closeTarget', {targetId: id});
   const out = async id => JSON.parse(await ops.evaluate(conn, id, "document.querySelector('#out').textContent") || 'null');
+  // The page's own answer, once its promise has settled.
+  const shown = async id => { for (let i = 0; i < 100; i++) { const v = await out(id); if (v) return v; await new Promise(r => setTimeout(r, 50)); } return null; };
   const passkey = (passkey, {origin = APP, owner = OWNER, seconds = 30, request_id = crypto.randomUUID(), ...opts} = {}) => submitVaultPasskey(
     {version: 8, request_id, deadline: Date.now() / 1000 + seconds, destination: {browser: 'dia', origin, tab_owner: owner}, passkey}, {port, ...opts});
   const idle = async () => assert.equal((await raw.status()).taintedTabs, 0);
@@ -151,7 +153,7 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
     assert.equal(c.discoverable, true);
     assert.equal(p256Key(c.private_key), true);
     // The site saw the same credential; its public key is this private key's.
-    const site = await out(id);
+    const site = await shown(id);
     assert.equal(site.ok, true);
     assert.equal(site.id, c.credential_id);
     const key = crypto.createPrivateKey({key: Buffer.from(c.private_key, 'base64url'), format: 'der', type: 'pkcs8'});
@@ -223,7 +225,7 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
     const credential = {credential_id: saved.credential_id, private_key: saved.private_key, user_handle: saved.user_handle, sign_count: saved.sign_count};
     const result = await passkey({action: 'assert', rp_id: RP, trigger: {name: 'Sign in with a passkey'}, credential});
     assert.deepEqual(result, {status: 'completed', verification: 'asserted', sign_count: saved.sign_count + 1});
-    const site = await out(id);
+    const site = await shown(id);
     assert.equal(site.ok, true);
     assert.equal(site.id, saved.credential_id);
     assert.equal(site.userHandle, Buffer.from([7, 7, 7, 7]).toString('base64'));

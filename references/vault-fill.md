@@ -337,8 +337,9 @@ credential appears or the stored one's signature counter moves (`passkey_not_req
   matching credential. If the call fails after the key was imported, the counter is read
   before any refusal is reported, so a signature that did happen is never reported as none.
 
-Whatever happens, the virtual authenticator is removed and the WebAuthn domain disabled
-before the call returns. The hold lifts only when the browser confirms that; otherwise the
+The authenticator stays for a moment after it has answered, so the page has its result
+before anything is removed. Whatever happens, the virtual authenticator is removed and the
+WebAuthn domain disabled before the call returns. The hold lifts only when the browser confirms that; otherwise the
 tab stays protected until it closes. A ceremony leaves no taint: nothing secret remains in
 the page.
 
