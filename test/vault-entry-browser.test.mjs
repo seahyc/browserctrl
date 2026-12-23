@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import https from 'node:https';
-import http from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +8,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {connect} from '../lib/daemon.mjs';
 import {SOCK,agentId} from '../lib/env.mjs';
-import {chromeBinary,startHeadlessBrowser} from './helpers.mjs';
+import {chromeBinary,closeTarget,startHeadlessBrowser} from './helpers.mjs';
 
 function raw(port,request,op='vault-entry') {return new Promise((resolve,reject)=>{const s=net.connect(SOCK(port));let b='';s.setTimeout(30000,()=>{s.destroy();reject(Error('timeout'));});s.on('connect',()=>s.write(JSON.stringify({reqId:1,op,owner:agentId(),request})+'\n'));s.on('data',c=>{b+=c;if(b.includes('\n')){s.destroy();resolve(JSON.parse(b.split('\n')[0]));}});s.on('error',reject);});}
 test('isolated HTTPS Chromium: POST navigation, TOTP gate, reflection refusal and recovery', {skip:!chromeBinary(),timeout:90000}, async t=>{
@@ -45,7 +44,7 @@ test('isolated HTTPS Chromium: POST navigation, TOTP gate, reflection refusal an
     const recovery={version:1,destination:{browser:'dia',tab_id:targetId,origin}};
     assert.equal((await raw(port,recovery,'vault-recover')).result.code,'target_still_present');
     // Owner-close simulation touches only the isolated synthetic tab.
-    await new Promise((resolve,reject)=>http.get(`http://127.0.0.1:${port}/json/close/${targetId}`,r=>{r.resume();r.on('end',resolve);}).on('error',reject));
+    await closeTarget(port,targetId);
     assert.equal((await raw(port,recovery,'vault-recover')).result.code,'closed_target_recovered');
     assert.equal((await client.status()).sensitivePhaseBlocked,false);
   }

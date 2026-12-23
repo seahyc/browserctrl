@@ -133,8 +133,10 @@ test('a flag the action would ignore is a usage error that names the right form'
 t('each call leaves one compact usage line with what was asked and how it went', async () => {
   fs.rmSync(USAGE_DIR, { recursive: true, force: true });
   const tab = await open();
-  await run(['click', tab, 'Add card', '--then', 'text', '--tail', '1']);
-  await run(['click', tab, 'No such button anywhere']);
+  const clicked = await run(['click', tab, 'Add card', '--then', 'text', '--tail', '1']);
+  assert.equal(clicked.code, 0, clicked.stdout + clicked.stderr);
+  const missed = await run(['click', tab, 'No such button anywhere']);
+  assert.equal(missed.code, EXIT.STOPPED, missed.stdout + missed.stderr);
   const { readUsage } = await import('../lib/usage-log.mjs');
   const rows = readUsage({ dir: USAGE_DIR, days: 1 });
   const clicks = rows.filter(r => r.c === 'click');

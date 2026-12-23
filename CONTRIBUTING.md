@@ -54,6 +54,7 @@ CI runs on Node 24 ([workflow](.github/workflows/test.yml)) and finishes in abou
 full suite split across four Linux machines (`node test/run.mjs full --shard=i/4`, balanced by the
 timings in `test/tiers.json`), and the tests that need no browser (`npm run test:quick`) on Windows
 and macOS, plus the Python tests on all three. The full suite runs on Windows and macOS nightly, or from the Actions tab (Run workflow).
+CI (Continuous Integration) runs for a pull request and for `main`, not for a branch without a pull request.
 
 The hosted Linux CI runner sets `CHROME_TEST_NO_SANDBOX=1` for its disposable
 Chrome test profile. This flag belongs only to the test harness. Normal browserctrl

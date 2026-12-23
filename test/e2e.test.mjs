@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import { connect } from '../lib/daemon.mjs';
 import * as ops from '../lib/ops.mjs';
-import { startFixtureServer, startHeadlessBrowser, chromeBinary, TEST_PORT } from './helpers.mjs';
+import { startFixtureServer, startHeadlessBrowser, chromeBinary, scaled, TEST_PORT } from './helpers.mjs';
 
 const haveBrowser = Boolean(chromeBinary());
 let fixture;
@@ -219,8 +219,11 @@ t('diagnostics buffer console output and failed requests', async () => {
 t('scroll moves the viewport', async () => {
   const before2 = await ops.evaluate(conn, tabId, 'window.scrollY');
   await ops.scroll(conn, tabId, { deltaY: 600 });
-  await new Promise(r => setTimeout(r, 300));
-  const after2 = await ops.evaluate(conn, tabId, 'window.scrollY');
+  // Chrome scrolls after it acknowledges the wheel event, a frame or more later.
+  let after2 = before2;
+  for (const end = Date.now() + scaled(5000); after2 <= before2 && Date.now() < end; await new Promise(r => setTimeout(r, 50))) {
+    after2 = await ops.evaluate(conn, tabId, 'window.scrollY');
+  }
   assert.ok(after2 > before2, `scrollY should increase (${before2} -> ${after2})`);
 });
 

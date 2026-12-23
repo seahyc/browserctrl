@@ -135,7 +135,7 @@ function testPort() {
 
 // Machine load: loadFactor(), scaled(ms) for duration bounds, and browserctrl's own waits
 // stretched to match, here and in every node process a test starts (see test/load.mjs).
-import { loadFactor, describeLoad, LOAD_IMPORT } from './load.mjs';
+import { loadFactor, scaled, describeLoad, LOAD_IMPORT } from './load.mjs';
 export { loadFactor, scaled, describeLoad } from './load.mjs';
 // A test run never posts real desktop notices (agent-notify); notice tests inject their runner.
 process.env.BROWSERCTRL_NOTIFY ??= '0';
@@ -293,6 +293,17 @@ document.addEventListener('mouseup', () => { if (!down) return; down = false;
   return { server, url: `http://127.0.0.1:${port}/`, wsKey, close };
 }
 
+// Closes a tab as its person would, outside browserctrl. Chrome answers "Target is closing"
+// before the tab is gone, so this waits until Chrome no longer lists it.
+export async function closeTarget(port, targetId) {
+  await (await fetch(`http://127.0.0.1:${port}/json/close/${targetId}`)).text();
+  for (const end = Date.now() + scaled(10000); Date.now() < end; await new Promise(r => setTimeout(r, 25))) {
+    const open = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    if (!open.some(t => t.id === targetId)) return;
+  }
+  throw new Error(`tab ${targetId} is still open after Chrome was told to close it`);
+}
+
 export async function startHeadlessBrowser(port = TEST_PORT) {
   const bin = chromeBinary();
   if (!bin) return null;
@@ -325,6 +336,14 @@ export async function startHeadlessBrowser(port = TEST_PORT) {
   }
   let startupErrors = '';
   child.stderr.on('data', chunk => { startupErrors = (startupErrors + chunk.toString()).slice(-8192); });
+  // A browser that dies during a test shows up there only as "No browser is debuggable" or a
+  // closed daemon connection: say here that it died, how, and what it last wrote.
+  let closing = false;
+  const startedAt = Date.now();
+  child.once('exit', (code, signal) => {
+    if (closing || !endpointReady) return;
+    console.error(`# Chrome on port ${port} exited on its own after ${Math.round((Date.now() - startedAt) / 1000)} s (${signal || `exit ${code}`}); its last output:\n${startupErrors.trim().split('\n').slice(-25).map(l => `#   ${l}`).join('\n')}`);
+  });
   let endpointReady = false;
   const signalBrowserGroup = signal => {
     try {
@@ -335,6 +354,7 @@ export async function startHeadlessBrowser(port = TEST_PORT) {
     }
   };
   const close = async () => {
+    closing = true;
     if (child.exitCode === null && child.signalCode === null) {
       signalBrowserGroup('SIGTERM');
       await Promise.race([
