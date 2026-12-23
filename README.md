@@ -386,6 +386,8 @@ receipt. It never clicks Save or makes a payment. Source and destination frames 
 protected from screenshots, recordings and raw reads while they contain card data.
 See agent-vault's payment-card transfer workflow for policy registration and limits.
 
+The v3 capture can also read a list, such as two-factor recovery codes: with `min_count`, `max_count` and `spaces` in the shape, every element matching the selector (or each line of one container) must be a code of the approved length and character set, and each code is redacted from the tab afterwards.
+
 Agent-vault's `transfer-plan` generalises this to independent source and destination
 adapters. The v6 private driver captures named browser values; v7 consumes a typed
 snapshot from an approved source, including vault/API/generated providers. Generic
