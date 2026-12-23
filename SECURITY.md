@@ -86,9 +86,9 @@ never appears in a `Runtime.evaluate` expression, a log, a marker or a recording
 
 A filled tab is tainted, with every frame in it. It refuses caller JavaScript, raw CDP passthrough,
 screenshots, video, recording and console or network capture, and keeps no
-console, network or recorder events. Structured reads and actions still work,
-and every daemon reply is redacted for each filled value in raw, URI-encoded and
-HTML-entity forms. Redaction cannot catch a fragment that a page script cut off.
+console, network or recorder events, its frames' included. Structured reads and actions still
+work, and every daemon reply is redacted for each filled value in raw, URI-encoded and
+HTML-entity forms, and for pieces of 12 characters or more that a page script cut off.
 The taint lifts when the tab closes, or after a cross-document navigation to a
 frame-free page that passes the v1 secret scan and a successful history reset.
 The reset clears the whole session history of that tab, so the first fill

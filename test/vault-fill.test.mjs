@@ -85,6 +85,42 @@ test('redactor replaces raw, URI-encoded and HTML-entity forms everywhere in a r
   assert.ok(containsSecret('https://x.test/?c=p%40ss+w%26rd',['p@ss w&rd']));assert.ok(!containsSecret('nothing here',['p@ss w&rd']));
 });
 
+test('pieces of a value that a page script cut off, or grouped its own way, are masked',()=>{
+  const token='SYNTH_'+'kLm3Qx9TzR7pWv2Yb8Nc4Hd6Jf5Gs1Aq'.repeat(4),password='Synth&Pass-word77',hex='9f86d081884c7d659a2feaa0c55ad015';
+  const redact=createRedactor([token,password,hex]);
+  const shares=(text,value,n)=>{for(let i=0;i+n<=value.length;i++)if(text.includes(value.slice(i,i+n)))return true;return false;};
+  // Cut at every length, from either side, inside other text.
+  for(let n=12;n<token.length;n++)for(const text of [`https://x.test/use?t=${token.slice(0,n)}`,`...${token.slice(-n)} is yours`,`a ${token.slice(3,3+n)} b`]) {
+    const out=redact(text);
+    assert.ok(!shares(out,token,12),out);
+  }
+  assert.equal(redact(`https://x.test/use?t=${token.slice(0,40)}`),'https://x.test/use?t=[redacted]');
+  // Nothing shorter is masked, or a value could be found a few characters at a time.
+  for(const text of ['Your temporary password is now Synth&Pa',`ends ${token.slice(0,11)}`,`${hex.slice(0,11)} starts`])assert.equal(redact(text),text);
+  assert.equal(redact(`Next ${encodeURIComponent(password).slice(0,14)}`),'Next [redacted]');
+  // Another grouping, another case, and a cut inside a grouped value.
+  for(const shown of [hex.match(/.{4}/g).join(' '),hex.match(/.{8}/g).join('-').toUpperCase(),hex.match(/.{2}/g).join('\n'),hex.match(/.{4}/g).join('\u2003').slice(0,24)])assert.equal(redact(`Key: ${shown}.`),'Key: [redacted].');
+  assert.ok(containsSecret(`Key ${hex.match(/.{4}/g).join('-')}`,[hex]));
+  // Ordinary text, the address of a captured link's site, and a username's pieces are left alone.
+  const plain='The quick brown fox jumps over the lazy dog; see https://hooks.example.test/docs for more';
+  assert.equal(redact(plain),plain);
+  assert.equal(createRedactor(['https://hooks.example.test/T0AB12CD34/kLm3Qx9TzR7p'])(plain),plain);
+  assert.ok(!createRedactor(['https://user:kLm3Qx9TzR7p@db.example.test/x'])('see https://user:kLm3Qx9TzR7').includes('kLm3'));
+  assert.equal(createRedactor(['firstname.lastname@example.test'],[],[])('write to firstname.lastname@'),'write to firstname.lastname@');
+});
+
+test('events of an iframe are dropped unless its tab is known to be unprotected',async()=>{
+  const gate=createFillGate(64999,{recording:()=>false,send:async()=>({}),sessionFor:async()=>'s',withInput:async(a,b,f)=>f()});
+  const request=targetId=>({op:'events',targetId});
+  assert.equal(gate.quiet('frame-a','iframe'),false);
+  gate.hold('tab-a');
+  assert.ok(gate.quiet('tab-a','page')&&gate.quiet('frame-a','iframe'));assert.equal(gate.quiet('tab-b','page'),false);
+  await gate.locate(request('frame-a'),async()=>'tab-a');await gate.locate(request('frame-b'),async()=>'tab-b');await gate.locate(request('frame-c'),async()=>{throw Error('gone');});
+  assert.deepEqual(['frame-a','frame-b','frame-c'].map(id=>gate.quiet(id,'iframe')),[true,false,true]);
+  gate.release('tab-a');
+  assert.equal(gate.quiet('frame-a','iframe'),false);
+});
+
 test('refusal classification on a tainted tab',async()=>{
   // A tab is tainted only through a fill; reach it through a fake browser.
   {
