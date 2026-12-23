@@ -193,20 +193,23 @@ function limitFromFlag(value, fallback, name) {
 // Bounded output is never cut silently. Over the limit the whole output goes to a private
 // file (lib/spill.mjs), stdout gets a short marked preview (or JSON metadata with --json),
 // stderr repeats the notice, and the exit code is 7. --max-text 0 / --max 0 prints it all.
-function emitTruncated(kind, fullText, { limitText, limitFlag, asJson = false, lineShaped = false, jsonExtra = {} } = {}) {
+function emitTruncated(kind, fullText, { limitText, limitFlag, reasonText, incomplete = false, asJson = false, lineShaped = false, jsonExtra = {} } = {}) {
   const spill = saveSpill(kind, fullText);
   const preview = spill.preview;
   process.exitCode = EXIT.TRUNCATED;
   const red = spill.redacted ? '; credential-shaped strings are redacted in the preview and the file' : '';
-  console.error(`${kind}: output is ${spill.length} characters, over ${limitText}, so nothing was cut silently (exit 7). Showing ${preview.length} characters. Full output: ${spill.path} (mode 0600${red}). Pass ${limitFlag} to print it all.`);
+  const why = reasonText || `output is ${spill.length} characters, over ${limitText}`;
+  const lift = limitFlag ? ` Pass ${limitFlag} to print it all.` : '';
+  console.error(`${kind}: ${why}, so nothing was cut silently (exit 7). Showing ${preview.length} characters. Full output: ${spill.path} (mode 0600${red}).${lift}`);
   if (asJson) {
     out({ ...jsonExtra, truncated: true, length: spill.length, path: spill.path, preview });
   } else if (lineShaped) {
     const lines = linePreview(spill.text);
     if (lines) process.stdout.write(lines);
   } else {
+    const kindOf = incomplete ? 'saved output (incomplete)' : 'complete output';
     const mark = preview.length === spill.length
-      ? `[complete output (${spill.length} characters) saved to ${spill.path} (mode 0600); exit 7: it was over ${limitText}]`
+      ? `[${kindOf} (${spill.length} characters) saved to ${spill.path} (mode 0600); exit 7: ${incomplete ? 'incomplete result' : `it was over ${limitText}`}]`
       : `[truncated: preview ${preview.length} of ${spill.length} characters; full output saved to ${spill.path} (mode 0600)]`;
     process.stdout.write(`${preview}${preview ? '\n\n' : ''}${mark}\n`);
   }
@@ -648,6 +651,8 @@ export function evalHint(expr, tab) {
   if (/\.click\(\s*\)/.test(e)) return `click ${tab} "<name or css>" clicks with real input and says what changed; a JS .click() skips both`;
   if (/\.value\s*=[^=]/.test(e)) return `fill ${tab} "<name or css>" "<value>" types as a person would, so the page's own handlers run`;
   if (/(innerText|textContent)/.test(e) && /document\.body/.test(e)) return `text ${tab} (with --region "<heading>", --from/--to, --tail, --match) reads the page text`;
+  if (/\bfetch\s*\(|XMLHttpRequest|\.ajax\s*\(|axios\./.test(e)) return 'this calls the page\'s API in JavaScript: browserctrl recipe find <page url> (references/recipes.md) makes it a recipe; page data: items, table, text';
+  if (/querySelector(All)?\s*\(/.test(e) && /\.(href|src|getAttribute|outerHTML|innerHTML|dataset|getBoundingClientRect|getClientRects|checked|options|selected)\b|getElementsBy/.test(e)) return `items ${tab} lists repeated cards and links; find ${tab} "<text>" finds controls; text ${tab} --selector "<css>" reads one element`;
   return null;
 }
 
@@ -1520,6 +1525,15 @@ const main = async () => {
       if (res.challenge) console.error(`  challenge: ${res.challenge.captcha} cleared by ${res.challenge.solvedBy}${res.challenge.waitedMs ? ` after ${Math.round(res.challenge.waitedMs / 1000)} s` : ''}`);
       console.error(`[${res.recipe}] ${res.count} items, ${res.calls} calls, ${res.ms} ms (tab ${res.tab})`);
       for (const r of res.retried || []) console.error(`  retried after: ${r}`);
+      const limit = limitFromFlag(flags['max-text'], 8000, 'max-text');
+      const rendered = JSON.stringify(res.items, null, 2);
+      const meta = { recipe: res.recipe, count: res.count, calls: res.calls };
+      if (res.pageCapped) {
+        return emitTruncated('recipe', rendered, { reasonText: `stopped at the recipe page limit (${res.calls} calls) after ${res.count} fetched items; the result is incomplete`, limitFlag: '', incomplete: true, asJson: Boolean(flags.json), jsonExtra: meta });
+      }
+      if (limit > 0 && rendered.length > limit) {
+        return emitTruncated('recipe', rendered, { limitText: `the ${limit}-character limit`, limitFlag: '--max-text 0', asJson: Boolean(flags.json), jsonExtra: meta });
+      }
       return out(res.items);
     }
     if (cmd === 'visit') {

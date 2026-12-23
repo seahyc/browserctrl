@@ -53,7 +53,7 @@ let server, browser, BASE;
 const PAGES = {};
 before(async () => {
   if (!haveBrowser) return;
-  const long = 'alpha beta gamma delta epsilon '.repeat(500); // > 16,000 chars
+  const long = 'alpha beta gamma delta epsilon '.repeat(900); // > 29,000 chars
   const lines = Array.from({ length: 400 }, (_, i) => `line ${i} lorem ipsum dolor sit amet`).join('\n');
   const rows = Array.from({ length: 30 }, (_, i) => `<tr><td>Name ${i}</td><td>Value ${i} ${'detail '.repeat(4)}</td></tr>`).join('');
   const items = Array.from({ length: 40 }, (_, i) => `<li class="card"><a href="/p/${i}">Item ${i} description text here</a></li>`).join('');
@@ -68,6 +68,13 @@ before(async () => {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   BASE = `http://127.0.0.1:${server.address().port}`;
+  const recipes = process.env.BROWSERCTRL_RECIPES || path.join(TMP, 'recipes');
+  fs.mkdirSync(path.join(recipes, '127.0.0.1'), { recursive: true });
+  fs.writeFileSync(path.join(recipes, '127.0.0.1', 'big.json'), JSON.stringify({ description: 'big list for tests', kind: 'read', origin: BASE, warm_path: '/', params: {},
+    js: "async () => ({ items: Array.from({ length: 120 }, (_, i) => ({ id: i, title: 'Item ' + i + ' ' + 'x'.repeat(40) })), next: null })" }));
+  fs.writeFileSync(path.join(recipes, '127.0.0.1', 'paged.json'), JSON.stringify({ description: 'capped pagination for tests', kind: 'read', origin: BASE, warm_path: '/', params: {},
+    paginate: { start: 0, max_pages: 2 },
+    js: "async (cursor) => ({ items: [{ id: cursor, title: 'page ' + cursor }], next: cursor + 1 })" }));
   browser = await startHeadlessBrowser(TEST_PORT);
 });
 after(async () => {
@@ -207,7 +214,7 @@ t('read over its text limit spills the full snapshot: plain preview, valid --jso
   assert.equal(meta.text, undefined, 'no partial text under the full field');
   assertSpill(meta.path, { min: meta.length });
   const saved = JSON.parse(fs.readFileSync(meta.path, 'utf8'));
-  assert.ok(saved.text.length > 13000);
+  assert.ok(saved.text.length > 25000, 'the whole text is saved, past the old 20,000 cap');
   assert.equal(JSON.stringify(saved, null, 2).length, meta.length);
 
   const all = await run(['read', tab, '--max-text', '0']);
@@ -287,4 +294,39 @@ t('html over its limit spills the document; --json stays valid JSON; --max-text 
   assert.equal(all.code, 0, all.stderr);
   assert.ok(all.stdout.startsWith('<html'));
   assert.ok(all.stdout.length > 13000);
+});
+
+t('recipe output over its limit or a page cap follows the same no-silent-cut rule', async () => {
+  const big = await run(['recipe', 'run', '127.0.0.1/big']);
+  assert.equal(big.code, 7, big.stderr);
+  const pathname = spillOf(big.stdout);
+  const full = fs.readFileSync(pathname, 'utf8');
+  assert.equal(JSON.parse(full).length, 120);
+  assert.match(big.stdout, /\[truncated: preview 1000 of \d+ characters/);
+  assert.match(big.stderr, /recipe: output is \d+ characters, over the 8000-character limit.*exit 7.*--max-text 0/);
+
+  const j = await run(['recipe', 'run', '127.0.0.1/big', '--json']);
+  assert.equal(j.code, 7, j.stderr);
+  const meta = JSON.parse(j.stdout);
+  assert.equal(meta.truncated, true);
+  assert.equal(meta.recipe, '127.0.0.1/big');
+  assert.equal(meta.count, 120);
+  assert.equal(meta.length, full.length);
+  assert.equal(fs.readFileSync(meta.path, 'utf8'), full);
+
+  const all = await run(['recipe', 'run', '127.0.0.1/big', '--max-text', '0']);
+  assert.equal(all.code, 0, all.stderr);
+  assert.equal(JSON.parse(all.stdout).length, 120);
+  assert.match(all.stderr, /\[127\.0\.0\.1\/big\] 120 items/);
+
+  const paged = await run(['recipe', 'run', '127.0.0.1/paged']);
+  assert.equal(paged.code, 7, paged.stderr);
+  assert.match(paged.stderr, /stopped at the recipe page limit \(2 calls\) after 2 fetched items; the result is incomplete.*exit 7/);
+  const saved = JSON.parse(fs.readFileSync(spillOf(paged.stdout), 'utf8'));
+  assert.deepEqual(saved.map(x => x.id), [0, 1]);
+  const pagedJson = await run(['recipe', 'run', '127.0.0.1/paged', '--json']);
+  assert.equal(pagedJson.code, 7, pagedJson.stderr);
+  const pm = JSON.parse(pagedJson.stdout);
+  assert.equal(pm.truncated, true);
+  assert.equal(pm.calls, 2);
 });

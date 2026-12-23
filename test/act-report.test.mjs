@@ -174,4 +174,18 @@ t('an eval that a command covers names that command on stderr, and still answers
   assert.match(click.stderr, /hint: click \w+ "<name or css>"/);
   const plain = await run(['eval', tab, 'location.href']);
   assert.doesNotMatch(plain.stderr, /hint:/);
+  // The two most common eval fallbacks (in-page API calls and DOM attribute scraping)
+  // get one short hint each, once per call.
+  const api = await run(['eval', tab, "fetch('/nope').then(r => r.status)"]);
+  assert.equal(api.code, 0, api.stderr);
+  const apiHints = api.stderr.split('\n').filter(l => l.startsWith('hint:'));
+  assert.equal(apiHints.length, 1, api.stderr);
+  assert.match(apiHints[0], /recipe find <page url>/);
+  assert.ok(apiHints[0].length < 200, apiHints[0]);
+  const attrs = await run(['eval', tab, 'Array.from(document.querySelectorAll("a")).map(a => a.getAttribute("href")).join("|")']);
+  assert.equal(attrs.code, 0, attrs.stderr);
+  const attrHints = attrs.stderr.split('\n').filter(l => l.startsWith('hint:'));
+  assert.equal(attrHints.length, 1, attrs.stderr);
+  assert.match(attrHints[0], /items \w+ lists repeated cards and links/);
+  assert.ok(attrHints[0].length < 200, attrHints[0]);
 });

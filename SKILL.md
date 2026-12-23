@@ -45,14 +45,15 @@ Use the `browserctrl` CLI on PATH. `browserctrl help` is a short overview; `brow
 - Read reports in full. Don't cut an action's or a `do` plan's report with `| tail`, `| head` or
   `| grep`, and don't send it to `/dev/null`: that hides the stop reason and the exit code. Use
   `-q` for quiet output and test the exit code: `browserctrl find "$t" "Next" --enabled -q && …`.
-- **Bounded output is never cut silently.** `eval`, `text`, `read`, `table`, `items` and `html`
-  have size limits (eval/text/read/html 8,000 characters; table 500 rows; items 8 groups ×
-  30 items each). Over a limit the whole output is saved to a private file under `<data>/spill`
+- **Bounded output is never cut silently.** `eval`, `text`, `read`, `table`, `items`, `html` and `recipe`
+  have size limits (eval/text/read/html/recipe 8,000 characters; table 500 rows; items 8 groups ×
+  30 items each); a recipe that stops at its page cap exits 7 too, and scripts that want the
+  whole recipe JSON pass `--max-text 0`. Over a limit the whole output is saved to a private file under `<data>/spill`
   (mode 0600, cleaned after 24 h), stdout carries only a short marked preview and the path,
   stderr repeats the notice, and the exit code is 7 (stderr, not stdout, carries the notice for
   line-shaped output like `grep`/`text --match`, whose stdout gets only complete preview lines).
   With `--json` the stdout is valid JSON `{truncated:true, length, path, preview, …}`. Pass
-  `--max-text 0` (eval/text/read/html) or `--max 0` / `--all` (table/items) to print everything.
+  `--max-text 0` (eval/text/read/html/recipe) or `--max 0` / `--all` (table/items) to print everything.
   Vault-tainted tabs never spill: `eval` is refused there (exit 5).
 - `--json` on read commands gives one object, `--jsonl` one record per line.
 - Page text works like a file, through the commands' own Unix spellings. Their stdout is only

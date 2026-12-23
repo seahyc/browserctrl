@@ -32,6 +32,7 @@ const PAGES = {
     <script>document.getElementById('save').onclick=()=>{document.getElementById('status').textContent='Saved';};
     document.getElementById('settings').onclick=()=>{document.getElementById('status').textContent='Settings opened';};</script></body>`,
   '/slow': null, // same page plus a subresource that never finishes, so window load never fires
+  '/lines': `<!doctype html><title>Lines</title><h1>Lines</h1><pre>${Array.from({ length: 400 }, (_, i) => `line ${i} lorem ipsum dolor sit amet`).join('\n')}</pre>`,
   '/bigtext': `<!doctype html><title>Weekly report</title><body><main><h1>Weekly report</h1>
     <p>${Array.from({ length: 420 }, (_, i) => `Line ${i + 1}: marketplace listing ${i + 1} has 12 applicants and 3 open positions today.`).join('</p><p>')}</p>
     <button>Export</button></main></body>`,
@@ -86,8 +87,12 @@ function envFor(label) {
   fs.writeFileSync(path.join(xdg, 'jev', 'jev.env'), 'TYPESAFE_API_KEY=local-fake-key\n');
   const data = path.join(TMP, label, 'data');
   fs.mkdirSync(path.join(data, 'usage'), { recursive: true });
+  fs.mkdirSync(path.join(data, 'recipes', '127.0.0.1'), { recursive: true });
+  fs.writeFileSync(path.join(data, 'recipes', '127.0.0.1', 'big.json'), JSON.stringify({ description: 'bench big list', kind: 'read', origin: BASE, warm_path: '/', params: {},
+    js: "async () => ({ items: Array.from({ length: 120 }, (_, i) => ({ id: i, title: 'Item ' + i + ' ' + 'x'.repeat(40) })), next: null })" }));
   const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: xdg, BROWSERCTRL_HOME: data, BROWSERCTRL_AGENT_ID: `replay-${label}`,
     BROWSERCTRL_NOTES: 'on', BROWSERCTRL_NOTIFY: '0', BROWSERCTRL_USE_LOG: '0', BROWSERCTRL_JEV_ENDPOINT: JEV_URL,
+    BROWSERCTRL_RECIPES: path.join(data, 'recipes'), BROWSERCTRL_TAPS: path.join(data, 'taps'),
     BROWSERCTRL_USAGE_DIR: path.join(data, 'usage'), BROWSERCTRL_TRACES: path.join(TMP, label, 'traces') };
   delete env.TYPESAFE_API_KEY; delete env.BROWSERCTRL_JEV_ENV; delete env.CDP_JEV_ENV; delete env.BROWSERCTRL_BROWSER; delete env.BROWSERCTRL_PORT; delete env.CDP_AGENT_ID;
   return env;
@@ -108,22 +113,29 @@ function runner(bin, env) {
   return { run, calls, env };
 }
 
-// The 10 tasks. Task call count excludes setup/cleanup tabs; bytes count stdout and stderr.
+// The replayable tasks from real usage. Task call count excludes setup/cleanup tabs; bytes
+// count stdout and stderr; a bounded command succeeds only when its output is complete or it
+// truthfully spills (exit 7, marked preview + path, whole output in that file).
+const spillPath = text => (text.match(/saved to (.+?) \(mode 0600\)/) || [])[1];
+const readSpill = p => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
 const TASKS = [
   { id: 'open-id-slow', from: 'open <url> --id on a page whose load never fires (136 slow opens on the ThinkPad)',
     setup: null, async run(r) { const r1 = await r.run(['open', `${BASE}/slow`, '--id']); await r.run(['close', r1.stdout.trim()], { measure: false });
       return { ok: r1.code === 0 && /^[0-9A-F]{8}$/.test(r1.stdout.trim()) }; } },
-  { id: 'open-read-slow', from: 'open a slow-loading page, then read it (open without --id waits for load today)',
+  { id: 'open-read-slow', from: 'open a slow-loading page, then read it (open without --id waited for load)',
     setup: null, async run(r) { const o = await r.run(['open', `${BASE}/slow`]); let id = null; try { id = JSON.parse(o.stdout).id; } catch {}
       if (!id) return { ok: false }; const t = await r.run(['text', id, '--tail', '5']); await r.run(['close', id], { measure: false });
-      return { ok: o.code === 0 && t.code === 0 && /Manage your workspace/.test(t.stdout) && Number(r.calls[0].ms) < 5000, detail: /Manage your workspace/.test(t.stdout) ? '' : `o=${o.code}/${o.stdout.slice(0,40)} t=${t.code}/${(t.stdout||t.stderr).slice(0,60)}` }; } },
+      return { ok: o.code === 0 && t.code === 0 && /Manage your workspace/.test(t.stdout) && Number(r.calls[0].ms) < 5000 }; } },
   { id: 'click-inexact-name', from: 'click "<inexact name>" needing Jev, key only in ~/.config/jev/jev.env (69 stopped click chains)',
     setup: 'fast', async run(r, tab) { const c = await r.run(['click', tab, 'Settings']); return { ok: c.code === 0 && /"acted": true/.test(c.stdout) }; } },
-  { id: 'do-expectation', from: 'do plan with => "Saved": without the key it ran and skipped the check (no_key was the top stop code)',
+  { id: 'do-expectation', from: 'do plan with => "Saved": without the key it ran and skipped the check',
     setup: 'fast', async run(r, tab) { const c = await r.run(['do', tab, 'click "Save changes" => "Saved"']);
       const unchecked = /not checked|No TypeSafe key/.test(c.stderr + c.stdout); return { ok: c.code === 0 && !unchecked, detail: unchecked ? 'expectation unchecked' : '' }; } },
   { id: 'text-big-page', from: 'text <tab> with no --max-text on a long page (398 calls, mean 18 KB on the ThinkPad)',
-    setup: 'bigtext', async run(r, tab) { const c = await r.run(['text', tab]); return { ok: c.code === 0 && c.stdout.length > 500 }; } },
+    setup: 'bigtext', async run(r, tab) { const c = await r.run(['text', tab]); const p = spillPath(c.stdout);
+      const whole = c.code === 0 && c.stdout.includes('Line 420') && c.stdout.length > 10000;
+      const spilled = c.code === 7 && p && c.stdout.length < 1500 && readSpill(p).includes('Line 420') && /exit 7/.test(c.stderr);
+      return { ok: whole || spilled, detail: whole || spilled ? '' : `code ${c.code} bytes ${c.stdout.length}` }; } },
   { id: 'find-no-match', from: 'find for text not on the page (61% of Mac finds exit 1, counted as failure)',
     setup: 'fast', async run(r, tab) { const c = await r.run(['find', tab, 'Turn on saved logins for glimmer-local']);
       const u = await r.run(['usage', '--days', '1', '--json'], { measure: false }); let cmd = null; try { cmd = JSON.parse(u.stdout).commands.find(x => x.c === 'find'); } catch {}
@@ -132,11 +144,34 @@ const TASKS = [
     setup: null, async run(r) { const c = await r.run(['click', '--help']); return { ok: c.code === 0 && /browserctrl click <tab>/.test(c.stdout) }; } },
   { id: 'eval-big-result', from: 'eval dumping a large JSON result (eval mean 10.1 KB on the ThinkPad, unbounded)',
     setup: 'bigtext', async run(r, tab) { const c = await r.run(['eval', tab, 'JSON.stringify(Array.from({length: 800}, (_, i) => ({ row: i, label: "marketplace listing " + i })))']);
-      return { ok: c.code === 0 && c.stdout.length > 500 }; } },
+      let whole = false; try { whole = c.code === 0 && JSON.parse(c.stdout).length === 800; } catch {}
+      const p = spillPath(c.stdout); let spilled = false; try { spilled = c.code === 7 && c.stdout.length < 1500 && JSON.parse(readSpill(p)).length === 800 && /exit 7/.test(c.stderr); } catch {}
+      return { ok: whole || spilled, detail: whole || spilled ? '' : `code ${c.code} bytes ${c.stdout.length}` }; } },
+  { id: 'eval-json-pipe', from: 'eval JSON piped to jq: 2.8.0 printed a cut value with exit 0 and invalid JSON',
+    setup: 'fast', async run(r, tab) { const c = await r.run(['eval', tab, 'JSON.stringify(Array(4000).fill(1234))']);
+      let whole = false; try { whole = c.code === 0 && JSON.parse(c.stdout).length === 4000; } catch {}
+      const p = spillPath(c.stdout); let spilled = false; try { const parsed = JSON.parse(readSpill(p)); spilled = c.code === 7 && c.stdout.length < 1500 && parsed.length === 4000 && /exit 7/.test(c.stderr); } catch {}
+      return { ok: whole || spilled, detail: whole || spilled ? '' : `code ${c.code} bytes ${c.stdout.length}` }; } },
+  { id: 'text-lines-piped', from: 'text --match with over 8 KB of matching lines piped: cut lines + notice on stdout with exit 0 in 2.8.0',
+    setup: 'lines', async run(r, tab) { const c = await r.run(['text', tab, '--match', '^line ']);
+      const lines = c.stdout.trimEnd().split('\n').filter(Boolean);
+      const clean = lines.length > 0 && lines.every(l => /^line \d+ /.test(l));
+      const whole = c.code === 0 && clean && lines.length === 400;
+      const p = (c.stderr.match(/Full output: (.+?) \(mode 0600/) || [])[1];
+      const spilled = c.code === 7 && clean && c.stdout.length <= 1100 && p && readSpill(p).split('\n').filter(l => /^line \d+ /.test(l)).length === 400 && /exit 7/.test(c.stderr);
+      return { ok: whole || spilled, detail: whole || spilled ? '' : `code ${c.code} lines ${lines.length} bytes ${c.stdout.length}` }; } },
   { id: 'read-big-page', from: 'read a long page with no --max-text (read mean 10-14 KB, 1,072 outputs over 5 KB)',
-    setup: 'bigtext', async run(r, tab) { const c = await r.run(['read', tab]); return { ok: c.code === 0 && c.stdout.includes('Weekly report') }; } },
+    setup: 'bigtext', async run(r, tab) { const c = await r.run(['read', tab]); const p = spillPath(c.stdout);
+      const whole = c.code === 0 && c.stdout.includes('Line 420') && c.stdout.length > 20000;
+      const spilled = c.code === 7 && p && readSpill(p).includes('Line 420') && /exit 7/.test(c.stderr);
+      return { ok: whole || spilled, detail: whole || spilled ? '' : `code ${c.code} bytes ${c.stdout.length}` }; } },
   { id: 'nav-slow', from: 'nav to a page whose load never fires (33 slow navs on the ThinkPad)',
     setup: 'fast', async run(r, tab) { const c = await r.run(['nav', tab, `${BASE}/slow`]); return { ok: c.code === 0 && /\/slow/.test(c.stdout), detail: c.code === 0 ? '' : c.stderr.slice(0, 60) }; } },
+  { id: 'recipe-big-json', from: 'recipe --json output over 8 KB (recipe mean 22.8 KB on the ThinkPad)',
+    setup: null, async run(r) { const c = await r.run(['recipe', 'run', '127.0.0.1/big', '--json']);
+      let whole = false; try { whole = c.code === 0 && JSON.parse(c.stdout).length === 120; } catch {}
+      let spilled = false; try { const m = JSON.parse(c.stdout); spilled = c.code === 7 && m.truncated === true && m.count === 120 && JSON.parse(readSpill(m.path)).length === 120; } catch {}
+      return { ok: whole || spilled, detail: whole || spilled ? '' : `code ${c.code} bytes ${c.stdout.length} ${c.stderr.replace(/\s+/g, ' ').slice(-160)}` }; } },
 ];
 
 async function runVersion(label, bin) {
