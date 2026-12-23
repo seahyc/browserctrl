@@ -4,6 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import https from 'node:https';
+import net from 'node:net';
+import {SOCK} from '../lib/env.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,6 +38,17 @@ const tokenPage = q => `<!doctype html><title>Token created</title>
 <input id="other" readonly value="not a token" aria-label="Zone ID">
 ${q.get('two') ? `<input class="tok" readonly value="${TOKEN}"><input class="tok" readonly value="${TOKEN}">` : ''}
 ${q.get('hidden') ? '<input id="secret" style="display:none" value="SYNTHETIC_hidden0123456789abcdefghijklmnop">' : ''}`;
+
+test('a daemon older than the driver is named, not blamed on the request', {skip: process.platform === 'win32'}, async t => {
+  const port = TEST_PORT + 1, sock = SOCK(port);
+  fs.mkdirSync(path.dirname(sock), {recursive: true});
+  const server = net.createServer(c => c.once('data', () => c.end(JSON.stringify({reqId: 1, result: {status: 'failed', verification: 'not_verified', code: 'invalid_request'}}) + '\n')));
+  await new Promise(r => server.listen(sock, r));
+  t.after(() => new Promise(r => server.close(r)));
+  const result = await submitVaultCapture({version: 3, request_id: crypto.randomUUID(), deadline: Date.now() / 1000 + 30,
+    destination: {browser: 'dia', origin: 'https://fixture.test', tab_owner: OWNER, element: {selector: '#tok'}}, shape: SHAPE}, {port, trusted: async () => true});
+  assert.equal(result.code, 'daemon_outdated');
+});
 
 test('protected capture v3 in isolated HTTPS Chromium', {skip: !chromeBinary(), timeout: 120000}, async t => {
   const dir = fs.mkdtempSync(path.join((process.platform === 'win32' ? os.tmpdir() : '/tmp'), 'bc-capture-tls-'));
