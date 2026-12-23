@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { endpointOf, createStore, frameKind, frameJson, createCapture } from '../lib/exemplars.mjs';
+import { endpointOf, createStore, frameKind, frameJson, createCapture, wantFrame } from '../lib/exemplars.mjs';
 import { connect } from '../lib/daemon.mjs';
 import * as ops from '../lib/ops.mjs';
 import { startFixtureServer, startHeadlessBrowser, chromeBinary, TEST_PORT } from './helpers.mjs';
@@ -99,4 +99,18 @@ test('extra request headers arriving twice before the request do not throw', () 
   cap.onEvent('Network.requestWillBeSentExtraInfo', { requestId: 'r1', headers: { cookie: 'b' } });
   cap.onEvent('Network.requestWillBeSent', { requestId: 'r1', type: 'Fetch', documentURL: 'https://x/', request: { method: 'GET', url: 'https://x/api', headers: {} } });
   cap.onEvent('Network.requestWillBeSentExtraInfo', { requestId: 'r1', headers: { cookie: 'c' } });
+});
+
+test('with capture off, only a wanted WebSocket frame is kept', () => {
+  process.env.BROWSERCTRL_CAPTURE = '0';
+  const kept = [];
+  const cap = createCapture({ store: { record: e => kept.push(e.method) }, getBody: async () => null });
+  const recv = payload => cap.onEvent('Network.webSocketFrameReceived', { requestId: '1', response: { opcode: 1, payloadData: payload } });
+  cap.onEvent('Network.webSocketCreated', { requestId: '1', url: 'wss://chat.example/ws' });
+  recv('LOGI{"key":"a"}');
+  wantFrame('chat.example', 'LOGI');
+  recv('MESG{"text":"private"}');
+  recv('LOGI{"key":"b"}');
+  assert.deepEqual(kept, ['WS recv LOGI']);
+  process.env.BROWSERCTRL_CAPTURE = '1';
 });
