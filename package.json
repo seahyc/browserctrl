@@ -1,6 +1,6 @@
 {
   "name": "@seahyc/browserctrl",
-  "version": "2.13.3",
+  "version": "2.13.4",
   "type": "module",
   "description": "Browser control for agents: shared Chromium CDP and Safari MCP, with CLI and MCP frontends.",
   "keywords": [

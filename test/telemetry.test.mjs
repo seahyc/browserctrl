@@ -5,6 +5,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createTelemetry, telemetryDirectory } from '../lib/telemetry.mjs';
 
+// The harness keeps every file's daemon events under these names, which win over the older ones
+// used here.
+delete process.env.BROWSERCTRL_TELEMETRY;
+delete process.env.BROWSERCTRL_TELEMETRY_DIR;
+
 function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cdp-telemetry-test-'));
   const previousDir = process.env.CDP_TELEMETRY_DIR;

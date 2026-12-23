@@ -35,7 +35,25 @@ if (!process.env.BROWSERCTRL_HOME) {
 // stopped when this process exits: by exact PID, after checking the PID still runs
 // daemon-run.mjs and started after the log line, never by matching a pattern.
 const daemonLog = process.env.BROWSERCTRL_TEST_DAEMON_LOG = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-daemons-')) + '/spawned.jsonl';
-process.on('exit', () => {
+// What the daemons did (connected, lost the browser, shut down and why) is kept until the file's
+// tests end, and printed when one failed: a daemon that left shows up in the test only as
+// "Daemon connection is closed".
+const daemonEvents = path.join(path.dirname(daemonLog), 'telemetry');
+if (!process.env.BROWSERCTRL_TELEMETRY && !process.env.BROWSERCTRL_TELEMETRY_DIR) {
+  process.env.BROWSERCTRL_TELEMETRY = '1';
+  process.env.BROWSERCTRL_TELEMETRY_DIR = daemonEvents;
+}
+function daemonStory() {
+  let rows = [];
+  try {
+    rows = fs.readdirSync(daemonEvents).flatMap(f => fs.readFileSync(path.join(daemonEvents, f), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)));
+  } catch { return ''; }
+  return rows.filter(r => !/^(ipc_|request_)/.test(r.event) && r.reason !== 'healthy').sort((x, y) => x.time.localeCompare(y.time)).slice(-60)
+    .map(r => `#   ${r.time} port ${r.port} pid ${r.pid} ${r.event}${['reason', 'method', 'attempt', 'durationMs', 'pendingCount'].filter(k => r[k] !== undefined).map(k => ` ${k}=${r[k]}`).join('')}`).join('\n');
+}
+process.on('exit', code => {
+  const story = (code || process.exitCode) && daemonStory();
+  if (story) console.error(`# What this file's daemons did:\n${story}`);
   // For test/daemon-leak.test.mjs, which runs test files in a child and checks afterwards
   // that every daemon they started is gone: the spawn log goes to that file first.
   const audit = process.env.BROWSERCTRL_TEST_DAEMON_AUDIT;

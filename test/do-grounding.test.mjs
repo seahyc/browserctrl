@@ -121,9 +121,10 @@ t('refs from the last read, item ids, selectors and listbox options act without 
   const r = await runSteps(conn, id, [`click ${spa.ref}`, `click ${second.id}`, 'click "#gym"', 'click "600"'], { jev: jev });
   console.log(formatSteps(r));
   assert.equal(jev.calls.filter(c => c.questions.target).length, 0, 'no step went to Jev');
-  assert.equal(r.steps[0].how, spa.ref);
+  assert.equal(r.steps[0].how.split(",")[0], spa.ref);
   assert.equal(await ops.evaluate(conn, id, 'document.getElementById("spa").checked'), true);
-  assert.equal(r.steps[1].how, `item ${second.id}`);
+  // On a slow machine the step also says that the page acknowledged the click late.
+  assert.match(r.steps[1].how, new RegExp(`^item ${second.id}(, the page acknowledged the click late \\(.*\\))?$`));
   assert.equal(await ops.evaluate(conn, id, 'location.hash'), '#r2');
   // #gym never toggles: the plan stops there and says so.
   assert.equal(r.stopped.step, 3);
