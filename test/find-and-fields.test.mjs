@@ -146,6 +146,15 @@ t('find names hidden matches and their opener; fields lists what the form holds'
   assert.match(text, /checkbox\s+"Spa \(3\)"\s+= "checked"/);
   assert.match(text, /select\s+"State"\s+= "ID"/);
   assert.match(text, /1 unticked box/);
+  // A field's length limits are listed, so a value can be made to fit before it is typed. A password's value never is.
+  await ops.evaluate(conn, id, `document.body.insertAdjacentHTML('beforeend', '<input type="password" aria-label="New password" maxlength="20" minlength="8" value="hunter2-not-shown"><input aria-label="Nickname" maxlength="12">')`);
+  const limited = await ops.evaluate(conn, id, finder.FIELDS());
+  const row = limited.rows.find(r => r.label === 'New password');
+  assert.deepEqual([row.max_length, row.min_length, row.value], [20, 8, '(filled)']);
+  const listed = finder.formatFields(limited);
+  assert.match(listed, /"New password"\s+= "\(filled\)"\s+min 8, max 20 characters/);
+  assert.match(listed, /"Nickname"\s+= ""\s+max 12 characters/);
+  assert.doesNotMatch(JSON.stringify(limited), /hunter2/);
   await ops.closeTab(conn, id);
 });
 
