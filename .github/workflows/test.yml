@@ -4,6 +4,7 @@ name: Test
 # and on macOS and Windows the tests that need no browser (paths, pipes, locks, shell quoting:
 # what differs by OS), in seconds. Their browser tests take minutes each on those runners, so
 # the full suite runs there nightly, or on demand from the Actions tab (Run workflow).
+# A job that GitHub had no machine for is asked for again by machine.yml.
 on:
   push:
     # A branch is tested by its pull request. Testing its pushes as well ran every commit twice
@@ -25,7 +26,7 @@ permissions:
 jobs:
   test:
     name: ${{ matrix.os }} ${{ matrix.part }}
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && matrix.deepOs || matrix.os }}
+    runs-on: ${{ matrix.os }}
     env:
       DEEP: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 120 || 15 }}
@@ -37,13 +38,9 @@ jobs:
           - { os: ubuntu-latest, part: full 2/4, run: full --shard=2/4 }
           - { os: ubuntu-latest, part: full 3/4, run: full --shard=3/4 }
           - { os: ubuntu-latest, part: full 4/4, run: full --shard=4/4 }
-          # GitHub often has no free arm64 macOS machine: the job is then cancelled after 15
-          # minutes with "was not acquired by Runner", whatever timeout-minutes says. The quick
-          # tests cover what differs by OS, not by processor, so they run on the Intel machines,
-          # a separate pool. The full suite keeps to arm64, which is what people use.
-          # That runner has 3 slow cores: three files at once, each with its own Chrome,
+          # The macOS runner has 3 slow cores: three files at once, each with its own Chrome,
           # drove the load to 83 and crashed renderers, so it runs two.
-          - { os: macos-15-intel, part: quick, run: quick, deepOs: macos-latest, deep: full --test-concurrency=2 }
+          - { os: macos-latest, part: quick, run: quick, deep: full --test-concurrency=2 }
           - { os: windows-latest, part: quick, run: quick, deep: full }
     steps:
       - uses: actions/checkout@v4
