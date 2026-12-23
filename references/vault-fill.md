@@ -376,7 +376,7 @@ chooses between these fixed codes and never decides whether a passkey was made o
 
 | Code | Cause | What to do |
 | --- | --- | --- |
-| `passkey_not_requested` | The page made no passkey request during the call. | Check the trigger starts the site's passkey step. |
+| `passkey_not_requested` | The page made no passkey request during the call. The browser's own passkey prompt, left open by a request from before the call, can take the trigger's click. | Check the trigger starts the site's passkey step, and that no browser passkey prompt is open. |
 | `tab_not_focused` | The browser refused because the tab was not the one showing when the page asked. | Leave the browser window open and unminimised, and do not switch tabs during the call. |
 | `request_pending` | The browser refused because a request the page made before the call is still open. | Dismiss the browser's own passkey prompt, or reload the tab during the call. |
 | `request_unanswered` | The page asked and the browser has not answered, as with an autofill (conditional) request. | Use the page's passkey button as the trigger. |

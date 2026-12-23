@@ -392,9 +392,13 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
     assert.deepEqual(await register(), failed('request_refused'));
     assert.equal((await out(id)).error, 'NotAllowedError');
     await close(id);
-    // A request the page made before the call is still open, so the browser refuses a second one.
+    // A request the page made before the call is still open, so the browser refuses a second
+    // one. Where the browser's own prompt for the first takes the click (Chrome on Linux), the
+    // page never asks again.
     id = await tab(APP + '/keys?early=1');
-    assert.deepEqual(await register(), failed('request_pending'));
+    const second = await register({selector: '#add'}, {seconds: 6});
+    assert.ok(['request_pending', 'passkey_not_requested'].includes(second.code), JSON.stringify(second));
+    assert.equal(second.status, 'failed');
     await close(id);
     // A page that cancels its own request.
     id = await tab(APP + '/keys?delay=400&abort=1');
