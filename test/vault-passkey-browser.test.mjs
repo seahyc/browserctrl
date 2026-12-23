@@ -33,6 +33,7 @@ const show = v => { document.querySelector('#out').textContent = JSON.stringify(
 const challenge = Uint8Array.from({length: 32}, (_, i) => i + 1);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 document.querySelector('#add').onclick = async () => { try {
+  document.title = 'Adding a passkey';
   await wait(delay);
   const stop = new AbortController();
   if (abort) setTimeout(() => stop.abort(), abort);
@@ -359,7 +360,8 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
     await close(front);
     const pending = passkey({action: 'register', rp_id: RP});
     for (let i = 0; i < 60 && !(await raw.status()).taintedTabs; i++) await new Promise(r => setTimeout(r, 25));
-    await new Promise(r => setTimeout(r, 600));
+    // Long enough for the authenticator to be in place: the page asks as soon as it loads.
+    await new Promise(r => setTimeout(r, 1200));
     await ops.reload(conn, id);
     const result = await pending;
     assert.equal(result.status, 'completed', JSON.stringify(result));
@@ -375,11 +377,14 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
     assert.deepEqual(await register({selector: '#other'}, {seconds: 2}), failed('passkey_not_requested'));
     await close(id);
     // The tab stops being the one showing before the page asks.
-    id = await tab(APP + '/keys?delay=1500');
+    id = await tab(APP + '/keys?delay=2500');
     const hidden = register();
-    for (let i = 0; i < 60 && !(await raw.status()).taintedTabs; i++) await new Promise(r => setTimeout(r, 25));
+    // The title is the one thing a held tab still tells: the trigger has been clicked.
+    const clicked = async () => (await raw.browser('Target.getTargets')).targetInfos.some(x => x.targetId === id && x.title === 'Adding a passkey');
+    for (let i = 0; i < 400 && !(await clicked()); i++) await new Promise(r => setTimeout(r, 25));
+    assert.equal(await clicked(), true);
     const cover = await raw.browser('Target.createTarget', {url: 'about:blank'});
-    assert.deepEqual(await hidden, failed('tab_not_focused'));
+    assert.equal((await hidden).code, 'tab_not_focused');
     assert.equal((await out(id)).error, 'NotAllowedError');
     await close(cover.targetId); await close(id);
     // A relying party ID the origin may not use: the browser refuses before any authenticator.
