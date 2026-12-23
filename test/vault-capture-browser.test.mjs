@@ -27,6 +27,7 @@ const CODE_SHAPE = {min_length: 16, max_length: 16, charset: 'hex', prefix: '', 
 const codesPage = `<!doctype html><title>Recovery codes</title><input type="hidden"><p>Save these codes.</p>
 <div class="codes-to-print" data-codes='${JSON.stringify(CODES)}'><ul>${CODES.map(c => `<li><span data-testid="code-content">${c}</span></li>`).join('')}</ul></div>
 <div id="spaced">${SPACED.map(c => `<div>${c.replace(' ', '&nbsp;')}</div>`).join('')}</div>
+<p id="one">ABCD 2345 EFGH 6723 IJKL 4567 MNOP 7654</p>
 <button>Proceed</button>`;
 
 const tokenPage = q => `<!doctype html><title>Token created</title>
@@ -152,12 +153,19 @@ test('protected capture v3 in isolated HTTPS Chromium', {skip: !chromeBinary(), 
     await close(id);
   });
 
+  await t.test('a block may be one spaced code', async () => {
+    const id = await tab('/codes');
+    const shape = {...CODE_SHAPE, min_length: 32, max_length: 32, charset: 'alphanumeric', min_count: 1, max_count: 1, spaces: true};
+    assert.equal((await capture({selector: '#one'}, {shape})).value, 'ABCD 2345 EFGH 6723 IJKL 4567 MNOP 7654');
+    await close(id);
+  });
+
   await t.test('ordinary page text and wrong counts are not a list of codes', async () => {
     const id = await tab('/codes');
     assert.deepEqual(await capture({selector: 'body'}, {shape: CODE_SHAPE}), failed('value_shape_mismatch'));
     assert.deepEqual(await capture({selector: '.codes-to-print li'}, {shape: {...CODE_SHAPE, min_count: 11}}), failed('value_shape_mismatch'));
     assert.deepEqual(await capture({selector: '.missing li'}, {shape: CODE_SHAPE}), failed('element_not_found'));
-    for (const bad of [{charset: 'printable'}, {min_count: 1}, {max_count: 100}, {min_length: 1}]) {
+    for (const bad of [{charset: 'printable'}, {min_count: 0}, {max_count: 100}, {min_length: 1}]) {
       assert.deepEqual(await capture({selector: '.codes-to-print li'}, {shape: {...CODE_SHAPE, ...bad}}), failed('invalid_request'));
     }
     assert.equal((await raw.status()).taintedTabs, 0);
