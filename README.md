@@ -388,6 +388,8 @@ See agent-vault's payment-card transfer workflow for policy registration and lim
 
 The v3 capture can also read a list, such as two-factor recovery codes: with `min_count`, `max_count` and `spaces` in the shape, every element matching the selector (or each line of one container) must be a code of the approved length and character set, and each code is redacted from the tab afterwards.
 
+The v8 driver handles passkeys. With an approved agent-vault plan it answers a site's passkey registration with a temporary virtual authenticator and hands the new credential to the vault's trusted provider, which saves it on the login item in the form the Bitwarden apps use; later it signs in with that stored passkey. Each call is tied to one exact origin, one relying party ID (the origin's host or a parent domain) and a tab you claimed. While a key is in the browser the tab is locked like a filled one, and the authenticator is removed before the call returns. See [protected passkey ceremony](references/vault-fill.md#protected-passkey-ceremony-v8).
+
 Agent-vault's `transfer-plan` generalises this to independent source and destination
 adapters. The v6 private driver captures named browser values; v7 consumes a typed
 snapshot from an approved source, including vault/API/generated providers. Generic
