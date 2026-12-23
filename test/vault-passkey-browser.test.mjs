@@ -177,6 +177,9 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
     await assert.rejects(raw.send(id, 'Runtime.evaluate', {expression: '1', returnByValue: true}), /tab_tainted/);
     await assert.rejects(raw.send(id, 'WebAuthn.getCredentials', {authenticatorId: 'x'}), /tab_tainted/);
     await assert.rejects(raw.send(id, 'WebAuthn.enable', {}), /tab_tainted/);
+    // Not even a mediated client may talk to the authenticator: its replies hold the key.
+    await assert.rejects(conn.send(id, 'WebAuthn.getCredentials', {authenticatorId: 'x'}), /tab_tainted/);
+    await assert.rejects(conn.send(id, 'WebAuthn.addVirtualAuthenticator', {options: {}}), /tab_tainted/);
     await assert.rejects(conn.send(id, 'Page.captureScreenshot', {}), /tab_tainted/);
     await assert.rejects(ops.evaluate(conn, id, '1', {caller: true}), /tab_tainted/);
     await assert.rejects(raw.browser('Target.attachToTarget', {targetId: id, flatten: true}), /tab_tainted/);
