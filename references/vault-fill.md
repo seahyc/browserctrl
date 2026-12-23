@@ -82,7 +82,9 @@ to stdout and never includes values, DOM text or raw errors:
 ```
 
 `action_may_have_run` is always false; a fill never submits. `completed` with
-`filled` means the focused input now holds a value of the expected length. A
+`filled` means the focused input now holds a value of the expected length. A field that
+kept fewer characters gives `fill_value_shortened`, with `max_length` (the input's own
+`maxlength`) when that is what cut the value: do not submit, choose a value that fits. A
 reused ID gets `request_already_used`. A daemon that cannot take the request
 (an old version, a busy or blocked one) gives `daemon_refused` with no input
 attempted. After an uncertain result, look at the page before retrying under a

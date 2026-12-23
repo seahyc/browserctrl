@@ -164,6 +164,23 @@ test('protected field fill v2 in isolated HTTPS Chromium', {skip: !chromeBinary(
     assert.ok(!JSON.stringify(result).includes(PASSWORD));
   });
 
+  await t.test('a value cut by maxlength reports the limit, and only to a driver that asks', async t => {
+    const id = await tab('/password');
+    t.after(() => raw.browser('Target.closeTarget', {targetId: id}).catch(() => {}));
+    await ops.evaluate(conn, id, "document.querySelector('#pw').maxLength=10");
+    const result = await fill(id, '#pw', 'password', PASSWORD);
+    assert.deepEqual(result, {status: 'indeterminate', verification: 'not_verified', input_attempted: true, action_may_have_run: false, code: 'fill_value_shortened', max_length: 10});
+    // An older pinned driver sends no `limits` and refuses keys it does not know.
+    const old = await new Promise((resolve, reject) => {
+      const socket = net.connect(SOCK(port)); let buf = '';
+      socket.on('error', reject);
+      socket.on('data', chunk => { buf += chunk; if (buf.includes('\n')) { socket.destroy(); resolve(JSON.parse(buf.split('\n')[0]).result); } });
+      socket.write(JSON.stringify({reqId: 1, op: 'vault-fill', owner: agentId(), label: 'vault-fill', request: {version: 2, request_id: crypto.randomUUID(), deadline: Date.now() / 1000 + 60, destination: {browser: 'dia', origins: [origin], tab_id: id, element: '#pw'}, field: 'password', value: PASSWORD}}) + '\n');
+    });
+    assert.equal(old.code, 'fill_value_shortened');
+    assert.ok(!('max_length' in old));
+  });
+
   await t.test('protected fill replaces an existing password, including focus-time autofill', async t => {
     const id = await tab('/password');
     t.after(() => raw.browser('Target.closeTarget', {targetId: id}).catch(() => {}));
