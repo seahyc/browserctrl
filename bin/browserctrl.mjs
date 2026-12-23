@@ -53,7 +53,8 @@ import * as recording from '../lib/recording.mjs';
 import { page } from '../lib/page/index.mjs';
 import { EXIT, exitCodeFor, exitError, safariResultCode } from '../lib/exit-codes.mjs';
 import { guardStream, redactionOn } from '../lib/credentials.mjs';
-import { writeEvalResult, boundEvalOutput } from '../lib/eval-out.mjs';
+import { writeEvalResult, EVAL_PRINT_MAX } from '../lib/eval-out.mjs';
+import { saveSpill, linePreview } from '../lib/spill.mjs';
 
 // Credential-shaped strings never reach the caller's terminal (lib/credentials.mjs): a page
 // that shows a new API token once would otherwise put it into read, text, eval and do output.
@@ -181,6 +182,35 @@ const outLines = rows => { if (rows.length) process.stdout.write(rows.map(r => J
 function no(message) {
   process.exitCode = EXIT.NO;
   if (message) console.error(message);
+}
+// A size limit from a flag: a number >= 0 (0 means no limit), or undefined for its default.
+function limitFromFlag(value, fallback, name) {
+  if (value === undefined) return fallback;
+  const n = typeof value === 'boolean' ? NaN : Number(value);
+  if (!Number.isFinite(n) || n < 0) throw exitError(`--${name} must be 0 (no limit) or a positive number`, EXIT.USAGE);
+  return n;
+}
+// Bounded output is never cut silently. Over the limit the whole output goes to a private
+// file (lib/spill.mjs), stdout gets a short marked preview (or JSON metadata with --json),
+// stderr repeats the notice, and the exit code is 7. --max-text 0 / --max 0 prints it all.
+function emitTruncated(kind, fullText, { limitText, limitFlag, asJson = false, lineShaped = false, jsonExtra = {} } = {}) {
+  const spill = saveSpill(kind, fullText);
+  const preview = spill.preview;
+  process.exitCode = EXIT.TRUNCATED;
+  const red = spill.redacted ? '; credential-shaped strings are redacted in the preview and the file' : '';
+  console.error(`${kind}: output is ${spill.length} characters, over ${limitText}, so nothing was cut silently (exit 7). Showing ${preview.length} characters. Full output: ${spill.path} (mode 0600${red}). Pass ${limitFlag} to print it all.`);
+  if (asJson) {
+    out({ ...jsonExtra, truncated: true, length: spill.length, path: spill.path, preview });
+  } else if (lineShaped) {
+    const lines = linePreview(spill.text);
+    if (lines) process.stdout.write(lines);
+  } else {
+    const mark = preview.length === spill.length
+      ? `[complete output (${spill.length} characters) saved to ${spill.path} (mode 0600); exit 7: it was over ${limitText}]`
+      : `[truncated: preview ${preview.length} of ${spill.length} characters; full output saved to ${spill.path} (mode 0600)]`;
+    process.stdout.write(`${preview}${preview ? '\n\n' : ''}${mark}\n`);
+  }
+  return spill;
 }
 // A word for the shell: quoted unless it is plain.
 const shellWord = w => /^[\w@%+=:,./-]+$/.test(w) ? w : `'${String(w).replace(/'/g, `'"'"'`)}'`;
@@ -627,29 +657,56 @@ async function observeCommand(kind, conn, port, targetId, flags, tabArg) {
   switch (kind) {
     case 'items': {
       await waitToRead(conn, targetId, flags);
-      const r = await recovering(conn, targetId, flags, (id) => ops.evaluate(conn, id, itemsExpression({ all: Boolean(flags.all), maxGroups: Number(flags.groups || 8), maxItems: Number(flags.max || 30) }), { retry: true }));
+      const maxItems = limitFromFlag(flags.max, 30, 'max');
+      const maxGroups = limitFromFlag(flags.groups, 8, 'groups');
+      const readItems = (id, opts) => ops.evaluate(conn, id, itemsExpression(opts), { retry: true });
+      let r = await recovering(conn, targetId, flags, (id) => readItems(id, { all: Boolean(flags.all), maxGroups: flags.all ? 0 : maxGroups, maxItems }));
       if (flags.group) r.groups = r.groups.filter(g => g.id === flags.group);
-      if (!flags['no-prefetch']) await prefetch.start(conn, mainLinks(r, 3, r.url)).catch(() => {});
+      const cut = r.groups.some(g => g.count > g.items.length) || (!flags.group && (r.totalGroups ?? r.groups.length) > r.groups.length);
+      let prefetched = false;
+      if (cut) {
+        const full = await recovering(conn, targetId, flags, (id) => readItems(id, { all: true, maxGroups: 0, maxItems: 0 }));
+        if (flags.group) full.groups = full.groups.filter(g => g.id === flags.group);
+        if (!flags['no-prefetch']) await prefetch.start(conn, mainLinks(full, 3, full.url)).catch(() => {});
+        prefetched = true;
+        const rows = full.groups.flatMap(g => g.items.map(it => ({ group: g.id, ...it })));
+        const fullText = flags.json ? JSON.stringify(full, null, 2) : flags.jsonl ? (rows.length ? rows.map(x => JSON.stringify(x)).join('\n') + '\n' : '') : formatItems(full, { full: Boolean(flags.group), grep: flags.grep });
+        return emitTruncated('items', fullText, { limitText: `${maxGroups} groups and ${maxItems} items per group`, limitFlag: '--all (or --max N, --groups N)', asJson: Boolean(flags.json), lineShaped: Boolean(flags.jsonl), jsonExtra: { url: r.url, title: r.title } });
+      }
+      if (!prefetched && !flags['no-prefetch']) await prefetch.start(conn, mainLinks(r, 3, r.url)).catch(() => {});
       if (flags.jsonl) return outLines(r.groups.flatMap(g => g.items.map(it => ({ group: g.id, ...it }))));
       return out(flags.json ? r : formatItems(r, { full: Boolean(flags.group), grep: flags.grep }));
     }
     case 'read': {
       const settled = await waitToRead(conn, targetId, flags, { quiet: true });
-      const snap = await recovering(conn, targetId, flags, (id) => ops.readPage(conn, id, {
-        maxText: flags.text === 'none' ? 0 : Number(flags['max-text'] || 8000),
-        max: Number(flags.max || 400),
-        includeHidden: Boolean(flags['include-hidden']),
-        all: Boolean(flags.all),
-      }));
-      const readId = snap.recoveredTab ? (await ops.resolveTab(conn, snap.recoveredTab)).targetId : targetId;
+      const limit = flags.text === 'none' ? 0 : limitFromFlag(flags['max-text'], 8000, 'max-text');
+      const readOpts = (maxText) => ({ maxText, max: Number(flags.max || 400), includeHidden: Boolean(flags['include-hidden']), all: Boolean(flags.all) });
+      let snap = await recovering(conn, targetId, flags, (id) => ops.readPage(conn, id, readOpts(limit)));
+      let readId = snap.recoveredTab ? (await ops.resolveTab(conn, snap.recoveredTab)).targetId : targetId;
+      const truncated = Boolean(snap.textTruncated);
+      if (truncated) {
+        // Read the page again for the whole text; the second snapshot is the one given out,
+        // so its token and refs match what is printed or spilled.
+        snap = await recovering(conn, readId, flags, (id) => ops.readPage(conn, id, readOpts(0)));
+        readId = snap.recoveredTab ? (await ops.resolveTab(conn, snap.recoveredTab)).targetId : readId;
+      }
       readtokens.remember(port, readId, snap.token);
       if (settled) { snap.settled = settled; snap.waitNote = ops.describeSettle(settled); }
       if (snap.recovered) snap.waitNote = [snap.waitNote, snap.recovered].filter(Boolean).join('; ');
       hint(snap.url, flags);
       snap.params = await ops.evaluate(conn, readId, PAGE_PARAMS).catch(() => []);
       const blocked = await captcha.notice(conn, readId, tabArg);
+      const plainRead = (blocked ? `${blocked}\n\n` : '') + formatRead(snap) + (snap.params?.length ? `\nurl params (set them with a nav step): ${formatParams(snap.params)}` : '');
+      if (truncated) {
+        if (flags.json) {
+          const fullObj = blocked ? { ...snap, challenge: blocked } : snap;
+          const { text: _text, textTruncated: _truncated, textLength: _length, ...rest } = fullObj;
+          return emitTruncated('read', JSON.stringify(fullObj, null, 2), { limitText: `the ${limit}-character page text limit`, limitFlag: '--max-text 0', asJson: true, jsonExtra: rest });
+        }
+        return emitTruncated('read', plainRead, { limitText: `the ${limit}-character page text limit`, limitFlag: '--max-text 0' });
+      }
       if (flags.json) return out(blocked ? { ...snap, challenge: blocked } : snap);
-      return out((blocked ? `${blocked}\n\n` : '') + formatRead(snap) + (snap.params?.length ? `\nurl params (set them with a nav step): ${formatParams(snap.params)}` : ''));
+      return out(plainRead);
     }
     case 'text': {
       await waitToRead(conn, targetId, flags);
@@ -711,33 +768,42 @@ async function observeCommand(kind, conn, port, targetId, flags, tabArg) {
         const lines = selected.split(/\r?\n/);
         selected = (end === 'head' ? lines.slice(0, Number(flags[end])) : lines.slice(-Number(flags[end]))).join('\n');
       }
-      const limit = flags['max-text'] === undefined ? 8000 : Number(flags['max-text']);
-      const clipped = limit > 0 && selected.length > limit;
-      const text = clipped ? `${selected.slice(0, limit)}\n\n[truncated ${selected.length - limit} of ${selected.length} characters; --max-text N, --from/--to, --region, --tail or --selector]` : selected;
+      const limit = limitFromFlag(flags['max-text'], 8000, 'max-text');
       const blocked = source.length < 3000 ? await captcha.notice(conn, targetId, tabArg) : null;
-      if (flags.json) return out({ text, textLength: selected.length, truncated: clipped, ...(blocked ? { challenge: blocked } : {}) });
       // Lines asked for by count or pattern (head, tail, grep) are exactly those lines on stdout,
       // so a pipe gets only page text; a challenge notice goes to stderr then.
       const lineShaped = ['head', 'tail', 'match', 'line-number'].some(k => flags[k] !== undefined);
-      if (blocked && lineShaped) { console.error(blocked); return out(text); }
-      return out(blocked ? `${blocked}\n\n${text}` : text);
+      if (limit > 0 && selected.length > limit) {
+        if (blocked && !flags.json) console.error(blocked);
+        return emitTruncated('text', selected, { limitText: `the ${limit}-character limit`, limitFlag: '--max-text 0', asJson: Boolean(flags.json), lineShaped, jsonExtra: blocked ? { challenge: blocked } : {} });
+      }
+      if (flags.json) return out({ text: selected, textLength: selected.length, truncated: false, ...(blocked ? { challenge: blocked } : {}) });
+      if (blocked && lineShaped) { console.error(blocked); return out(selected); }
+      return out(blocked ? `${blocked}\n\n${selected}` : selected);
     }
     case 'table': {
       // The page's main table or grid as header-keyed rows (the code do --collect rows uses).
       await waitToRead(conn, targetId, flags);
-      const t = await recovering(conn, targetId, flags, (id) => ops.evaluate(conn, id, page('table-rows', { max: Number(flags.max) || PAGE_CAP.rows, selector: typeof flags.selector === 'string' ? flags.selector : null }), { retry: true }));
+      const maxRows = limitFromFlag(flags.max, PAGE_CAP.rows, 'max');
+      const readTable = (id, max) => ops.evaluate(conn, id, page('table-rows', { max, selector: typeof flags.selector === 'string' ? flags.selector : null }), { retry: true });
+      const t = await recovering(conn, targetId, flags, (id) => readTable(id, maxRows));
       if (!t.rows.length) {
         no(t.error ? `No table: ${t.error}` : 'No table, grid or repeated rows on the page. Try items, or table --selector "<css of the table>".');
         if (flags.json && !quiet) out(t);
         return;
       }
       if (quiet) return;
-      if (t.truncated) console.error(`(first ${t.rows.length} of ${t.total} rows; --max N for more)`);
-      if (flags.json) return out(t);
-      if (flags.jsonl) return outLines(t.rows);
       const cell = flags.csv ? v => (/[",\n\r]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : String(v)) : v => String(v).replace(/[\t\n\r]+/g, ' ');
       const sep = flags.csv ? ',' : '\t';
-      return out([t.columns, ...t.rows.map(r => t.columns.map(c => r[c] ?? ''))].map(row => row.map(cell).join(sep)).join('\n'));
+      const renderRows = (columns, rows) => [columns, ...rows.map(r => columns.map(c => r[c] ?? ''))].map(row => row.map(cell).join(sep)).join('\n');
+      if (t.truncated) {
+        const full = await recovering(conn, targetId, flags, (id) => readTable(id, 0));
+        const fullText = flags.json ? JSON.stringify(full, null, 2) : flags.jsonl ? full.rows.map(r => JSON.stringify(r)).join('\n') + (full.rows.length ? '\n' : '') : renderRows(full.columns, full.rows);
+        return emitTruncated('table', fullText, { limitText: `${maxRows} row${maxRows === 1 ? '' : 's'} (--max)`, limitFlag: '--max 0', asJson: Boolean(flags.json), lineShaped: Boolean(flags.jsonl), jsonExtra: { columns: full.columns, total: full.total } });
+      }
+      if (flags.json) return out(t);
+      if (flags.jsonl) return outLines(t.rows);
+      return out(renderRows(t.columns, t.rows));
     }
     case 'fields': {
       await waitToRead(conn, targetId, flags);
@@ -1661,15 +1727,26 @@ const main = async () => {
       }
       case 'html': {
         const html = await ops.html(conn, targetId, positional[2]);
+        const limit = limitFromFlag(flags['max-text'], 8000, 'max-text');
+        if (limit > 0 && html.length > limit) {
+          return emitTruncated('html', html, { limitText: `the ${limit}-character limit`, limitFlag: '--max-text 0', asJson: Boolean(flags.json) });
+        }
         return out(flags.json ? { html } : html);
       }
       case 'eval': {
         const expr = positional.slice(2).join(' ');
+        // evaluate with caller: true is refused on a vault-tainted tab by the daemon (exit 5),
+        // so a tainted page's value can never reach the spill file below.
         const res = await ops.evaluate(conn, targetId, expr, { timeoutMs, caller: true });
         if (flags.out !== undefined) return say(writeEvalResult(flags.out, res, { force: Boolean(flags.force) }));
         const tip = evalHint(expr, tab.id);
         if (tip && !quiet) console.error(`hint: ${tip}`);
-        return out(boundEvalOutput(res));
+        const limit = limitFromFlag(flags['max-text'], EVAL_PRINT_MAX, 'max-text');
+        const rendered = typeof res === 'string' ? res : JSON.stringify(res, null, 2) ?? String(res);
+        if (limit > 0 && rendered.length > limit) {
+          return emitTruncated('eval', rendered, { limitText: `the ${limit}-character limit`, limitFlag: '--max-text 0', asJson: Boolean(flags.json) });
+        }
+        return out(res);
       }
       case 'frame': {
         // An out-of-process iframe is its own CDP target. Work in its session:

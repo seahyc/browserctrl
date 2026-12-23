@@ -17,9 +17,33 @@ Every command uses the same codes. They are stable.
 | 4 | no browser or daemon to talk to | nothing debuggable on the port, the daemon did not come up |
 | 5 | refused by a guard before acting | another agent's claim (`--steal`), paused agent, site cooling down, vault-tainted tab, `--intent` on a committing control |
 | 6 | failed for another reason | navigation timeout, closed tab, page script error |
+| 7 | output was over its size limit | a bounded command (`eval`, `text`, `read`, `table`, `items`, `html`) printed a marked preview and the path of the full output (mode 0600); nothing was cut silently |
 
 A `do` plan always exits 3 when it stops, whatever the reason; its report (or `trace`)
 says why. Errors print one `Error: …` line on stderr.
+
+### Bounded output and the spill file (exit 7)
+
+No command cuts a result silently. `eval`, `text`, `read`, `table`, `items` and `html` have
+a size limit (defaults: eval/text/read/html 8,000 characters, table 500 rows, items 8 groups
+of 30 items; each takes `--max-text N` or `--max N`). Output over a limit:
+
+- the whole output is saved to a new file (mode 0600, in `<data>/spill/`, or
+  `BROWSERCTRL_SPILL_DIR`); files older than 24 h and files beyond the newest 200 are deleted
+  automatically, and the saved text gets the same credential-shape redaction as the terminal;
+- stdout gets only the first 1,000 characters as a preview, followed by a line naming the
+  file; when the output is line-shaped (`text --match`, `--head`, `--tail`, `grep`, `--jsonl`),
+  stdout gets only complete lines that fit and the notice goes to stderr;
+- stderr repeats the notice with the full length and path;
+- `--json` prints valid JSON `{"truncated": true, "length": N, "path": "…", "preview": "…"}`
+  plus the command's non-cut fields (`columns`/`total` for table, `url`/`title` for items,
+  the snapshot's refs for read);
+- the exit code is 7, never 0.
+
+`--max-text 0` (eval/text/read/html) or `--max 0` / `--all` (table/items) lifts the limit and
+prints everything with exit 0. `eval --out FILE` still writes the raw result with no limit and
+no redaction and prints only its size. Vault-tainted tabs never reach a spill: `eval` on one is
+refused by the daemon (exit 5).
 
 Safari (`--browser safari`) uses the same codes: a shared command or flag Safari has no
 equivalent for, a missing tab handle or bad `--args` JSON is 2; Safari's daemon or its
