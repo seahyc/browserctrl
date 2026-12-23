@@ -16,6 +16,7 @@ import {submitVaultCapture} from '../lib/vault-capture.mjs';
 import {chromeBinary, startHeadlessBrowser, TEST_PORT} from './helpers.mjs';
 
 const OWNER = 'capture-test-owner';
+const GROUPED = 'gezd gnbv gy3t qojq gezd gnbv gy3t qojq'; // synthetic
 const TOKEN = 'SYNTHETIC_tok3n_0123456789abcdefghijklmnop';
 const SHAPE = {min_length: TOKEN.length, max_length: TOKEN.length, charset: 'base64url', prefix: 'SYNTHETIC_'};
 
@@ -32,6 +33,7 @@ test('protected capture v3 in isolated HTTPS Chromium', {skip: !chromeBinary(), 
   const server = https.createServer({key: fs.readFileSync(path.join(dir, 'key.pem')), cert: fs.readFileSync(path.join(dir, 'cert.pem'))}, (q, r) => {
     r.setHeader('content-type', 'text/html'); r.setHeader('cache-control', 'no-store');
     const url = new URL(q.url, 'https://fixture.test');
+    if (url.pathname === '/setup') return r.end(`<!doctype html><title>Two-factor setup</title><input type="hidden"><code id="key">Key: ${GROUPED.replace(' ', '&nbsp;').replace(' ', '\n')}</code>`);
     if (url.pathname === '/done') return r.end('<!doctype html><title>Tokens</title><h1>API tokens</h1><p>1 active token</p>');
     if (url.pathname === '/echo') return r.end(`<!doctype html><title>Tokens</title><p>Last token ${TOKEN}</p>`);
     r.end(tokenPage(url.searchParams));
@@ -109,6 +111,15 @@ test('protected capture v3 in isolated HTTPS Chromium', {skip: !chromeBinary(), 
     assert.match(text, /Last token \[redacted\]/);
     await close(id);
     assert.equal((await raw.status()).taintedTabs, 0);
+  });
+
+  await t.test('a spaced setup key is captured whole and its grouped spelling stays redacted', async () => {
+    const id = await tab('/setup');
+    const shape = {min_length: 16, max_length: 128, charset: 'base32', prefix: ''};
+    assert.deepEqual(await capture({selector: '#key'}, {shape}), {status: 'completed', verification: 'captured', value: GROUPED.replaceAll(' ', '')});
+    const text = await ops.evaluate(conn, id, "document.querySelector('#key').textContent");
+    assert.equal(text, 'Key: [redacted]');
+    await close(id);
   });
 
   await t.test('element refusals read nothing and leave the tab untainted', async () => {

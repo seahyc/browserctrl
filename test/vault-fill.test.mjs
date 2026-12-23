@@ -373,3 +373,19 @@ test('v3 capture validation is exact and bounded; shape rules fail closed',async
   for(const v of ['ab0123456','ab01234567890','cd01234567','ab0123456z','ab 1234567','',null])assert.equal(captureShapeOk(v,shape),false,String(v));
   assert.equal(captureShapeOk('Copy this token',{min_length:1,max_length:100,charset:'printable',prefix:''}),false);
 });
+
+test('a setup key shown in groups is captured whole and recognised however a page groups it',async()=>{
+  const {normalizeCaptured,captureShapeOk}=await import('../lib/vault-fill.mjs');
+  const shape={min_length:16,max_length:128,charset:'base32',prefix:''};
+  const seed='gezdgnbvgy3tqojqgezdgnbvgy3tqojq',grouped=seed.match(/.{4}/g).join(' ');
+  for(const shown of [seed,grouped,grouped.replaceAll(' ','\u00a0'),grouped.replaceAll(' ','\n  '),`Key: ${grouped}`,`Secret key:\n${grouped}`,` ${grouped.replaceAll(' ','\u200b')} `]){
+    assert.equal(normalizeCaptured(shown,shape),seed);assert.ok(captureShapeOk(normalizeCaptured(shown,shape),shape));
+  }
+  for(const shown of [`Your code is ${grouped}`,'Enter this code into your authenticator app',`${grouped} Copy`,'gezd-gnbv-gy3t-qojq','GEZD GNBV GY3T QOJ1'])assert.equal(captureShapeOk(normalizeCaptured(shown,shape),shape),false,shown);
+  // Other charsets are never rewritten.
+  assert.equal(normalizeCaptured(grouped,{...shape,charset:'alphanumeric'}),grouped);
+  for(const shown of [grouped,grouped.toUpperCase(),grouped.replaceAll(' ','\u00a0')]){
+    assert.equal(createRedactor([seed])(`Key: ${shown}.`),'Key: [redacted].');assert.ok(containsSecret(shown,[seed]));
+  }
+  assert.equal(containsSecret('nothing to see in this page text',[seed]),false);
+});
