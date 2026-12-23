@@ -20,6 +20,7 @@ import {chromeBinary, startHeadlessBrowser, TEST_PORT} from './helpers.mjs';
 const OWNER = 'capture-test-owner';
 const GROUPED = 'gezd gnbv gy3t qojq gezd gnbv gy3t qojq'; // synthetic
 const TOKEN = 'SYNTHETIC_tok3n_0123456789abcdefghijklmnop';
+const SECOND = 'SYNTHETIC_2nd0k_0123456789abcdefghijklmnop';
 const SHAPE = {min_length: TOKEN.length, max_length: TOKEN.length, charset: 'base64url', prefix: 'SYNTHETIC_'};
 
 // Synthetic recovery codes, laid out as GitLab's card (a list of spans) and as grouped digits.
@@ -36,6 +37,7 @@ const tokenPage = q => `<!doctype html><title>Token created</title>
 <p>Copy this token now. It will not be shown again.</p>
 <label for="tok">API token</label><input id="tok" readonly value="${q.get('empty') ? '' : TOKEN}"><button>Copy</button>
 <input id="other" readonly value="not a token" aria-label="Zone ID">
+<input id="next" readonly value="${SECOND}">
 ${q.get('two') ? `<input class="tok" readonly value="${TOKEN}"><input class="tok" readonly value="${TOKEN}">` : ''}
 ${q.get('hidden') ? '<input id="secret" style="display:none" value="SYNTHETIC_hidden0123456789abcdefghijklmnop">' : ''}`;
 
@@ -116,6 +118,11 @@ test('protected capture v3 in isolated HTTPS Chromium', {skip: !chromeBinary(), 
     assert.ok(!html.includes(TOKEN) && html.includes('[redacted]'));
     assert.ok(!JSON.stringify(await ops.readPage(conn, id)).includes(TOKEN));
     assert.deepEqual(await capture({selector: '#tok'}), failed('tab_tainted'));
+    // The same owner may capture a different value from the tab; both stay redacted.
+    assert.equal((await capture({selector: '#next'})).value, SECOND);
+    const both = await ops.html(conn, id);
+    assert.ok(!both.includes(TOKEN) && !both.includes(SECOND));
+    assert.deepEqual(await capture({selector: '#next'}), failed('tab_tainted'));
     // A clean page lifts the taint and resets history.
     await conn.send(id, 'Page.navigate', {url: origin + '/done'});
     await until(id, "location.pathname==='/done' && document.readyState==='complete'", true);

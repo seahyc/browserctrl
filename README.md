@@ -386,7 +386,7 @@ receipt. It never clicks Save or makes a payment. Source and destination frames 
 protected from screenshots, recordings and raw reads while they contain card data.
 See agent-vault's payment-card transfer workflow for policy registration and limits.
 
-The v3 capture can also read a list, such as two-factor recovery codes: with `min_count`, `max_count` and `spaces` in the shape, every element matching the selector (or each line of one container) must be a code of the approved length and character set, and each code is redacted from the tab afterwards.
+The v3 capture can also read a list, such as two-factor recovery codes: with `min_count`, `max_count` and `spaces` in the shape, every element matching the selector (or each line of one container) must be a code of the approved length and character set, and each code is redacted from the tab afterwards. A capture may follow a protected fill or capture in the same tab under the same owner (a password, then the two-factor key behind it); a value already protected in any tab is never captured again, and another owner's tainted tab is refused.
 
 The v8 driver handles passkeys. With an approved agent-vault plan it answers a site's passkey registration with a temporary virtual authenticator and hands the new credential to the vault's trusted provider, which saves it on the login item in the form the Bitwarden apps use; later it signs in with that stored passkey. Each call is tied to one exact origin, one relying party ID (the origin's host or a parent domain) and a tab you claimed. While a key is in the browser the tab is locked like a filled one, and the authenticator is removed before the call returns. See [protected passkey ceremony](references/vault-fill.md#protected-passkey-ceremony-v8).
 
