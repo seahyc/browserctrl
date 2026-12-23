@@ -358,13 +358,39 @@ buffers, because those events carry the private key.
 Chrome refuses WebAuthn in a tab that is not showing, so a background tab is selected in its
 window for the ceremony (`Target.activateTarget`, which does not bring the browser to the
 front) and the previously selected tab is selected again afterwards. A tab that still does
-not show (a locked screen, a minimised window) fails with `tab_not_visible`.
+not show (a locked screen, a minimised window) fails with `tab_not_visible`. Focus emulation
+(`wake`, or input a moment earlier) makes a hidden page report itself visible, so the daemon
+turns it off before it looks and puts it back afterwards on a tab it keeps rendering.
 
 Then: any earlier virtual authenticator on the tab is removed, a fresh one is added (CTAP2,
 internal, resident keys, user verification, automatic presence), an `assert` imports its
 credential, the trigger is clicked with a real mouse event (`trigger_not_found`,
 `trigger_ambiguous`, `trigger_not_visible`), and the daemon polls the authenticator until a
-credential appears or the stored one's signature counter moves (`passkey_not_requested`).
+credential appears or the stored one's signature counter moves.
+
+A ceremony that gets no answer fails with the cause. For the length of the call a
+pass-through wrapper around the page's `navigator.credentials.create` and `get` notes each
+passkey request and how the browser answered it; arguments and results pass untouched and
+the wrapper is removed before the call returns. The page could forge that note, so it only
+chooses between these fixed codes and never decides whether a passkey was made or used:
+
+| Code | Cause | What to do |
+| --- | --- | --- |
+| `passkey_not_requested` | The page made no passkey request during the call. The browser's own passkey prompt, left open by a request from before the call, can take the trigger's click. | Check the trigger starts the site's passkey step, and that no browser passkey prompt is open. |
+| `tab_not_focused` | The browser refused because the tab was not the one showing when the page asked. | Leave the browser window open and unminimised, and do not switch tabs during the call. |
+| `request_pending` | The browser refused because a request the page made before the call is still open. | Dismiss the browser's own passkey prompt, or reload the tab during the call. |
+| `request_unanswered` | The page asked and the browser has not answered, as with an autofill (conditional) request. | Use the page's passkey button as the trigger. |
+| `request_aborted` | The page cancelled its own request. | Try again; the page may have timed out or moved on. |
+| `rp_refused` | The browser refused the relying party ID for this page or frame. | The site's passkey setup does not belong to this origin. |
+| `request_refused` | Any other refusal: no key type both sides support, the page's own timeout, a denied permission. | Read the page's message. |
+
+A refusal the page does not follow with another request ends the wait after three seconds
+instead of at the deadline.
+
+Only a request made during the call is answered. A page that asks as it loads (the passkey
+page of a self-managed GitLab does) has already asked: open it in a background tab, where
+that first request fails at once and the page offers its retry button, and approve that
+button as the trigger; or approve no trigger and reload the tab during the call.
 
 - **register** returns the new credential only if its relying party ID equals `rp_id`
   (`rp_mismatch`) and its key is P-256 (`passkey_key_unsupported`): the driver writes

@@ -103,5 +103,8 @@ call: a Chrome DevTools Protocol (CDP) virtual authenticator answers the page's 
 request at one approved origin and relying party ID. The tab is held (the same refusals as
 a taint) from before the authenticator exists until the browser confirms it is gone, and
 `WebAuthn.*` events, which carry the key, are dropped before any trace or buffer. The key
-travels only on the driver's private pipe. As with fills, this does not cover another
+travels only on the driver's private pipe. To name the cause of a failed ceremony, the daemon
+wraps the page's `navigator.credentials.create` and `get` for the length of the call and
+notes how the browser answered; the page could forge that note, so it only selects a fixed
+failure code and never a result. As with fills, this does not cover another
 program of the same user talking to the debugging port directly.
