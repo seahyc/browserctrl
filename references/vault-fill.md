@@ -222,6 +222,16 @@ BROWSERCTRL_BROWSER=chrome browserctrl login-test \
   password.
 - `--agent-vault CMD` names a different `agent-vault` command; `--keep-tab` leaves the tab open.
 
+## Split code boxes
+
+A `totp` value also fills a code split into one box per character, of any length. Name any box:
+the group is the smallest enclosing element holding one box per character, typed in document
+order with a real key press each. The origin is checked before every key, focus must stay in
+the group (`fill_focus_lost`), and a box count that differs from the code types nothing
+(`fill_boxes_mismatch`). Reads of the filled tab mask the single characters. A new box style is
+one rule in `CELL_RULES` in `lib/vault-code-boxes.mjs`, plus a case in
+`test/vault-code-boxes-browser.test.mjs`.
+
 ## Protected capture (v3)
 
 The mirror of a fill: one value a page displays, such as a newly created API token, goes
