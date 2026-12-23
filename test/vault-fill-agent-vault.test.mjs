@@ -47,6 +47,7 @@ test('agent-vault ProtectedExecutor drives browserctrl-vault through a multi-ste
       const form = new URLSearchParams(body);
       if (url.pathname === '/password') { posted.push({user: form.get('user')}); return r.end('<!doctype html><title>Password</title><form method="POST" action="/done"><input id="pw" name="pw" type="password"><button id="submit">Sign in</button></form>'); }
       if (url.pathname === '/done') { posted.push({pw: form.get('pw')}); return r.end('<!doctype html><h1>Signed in</h1><p>Welcome back</p>'); }
+      if (url.pathname === '/framed') return r.end(`<!doctype html><title>Console</title><iframe id="login" src="https://localhost:${server.address().port}/password" style="width:500px;height:200px"></iframe>`);
       r.end('<!doctype html><title>Sign in</title><form method="POST" action="/password"><input id="user" name="user" type="email"><button id="next">Next</button></form>');
     });
   });
@@ -112,6 +113,20 @@ test('agent-vault ProtectedExecutor drives browserctrl-vault through a multi-ste
   assert.equal(await ops.evaluate(conn, tab, '6*7', {caller: true}), 42);
   assert.equal((await conn.status()).taintedTabs, 0);
   assert.equal((await conn.send(tab, 'Page.getNavigationHistory', {})).entries.length, 1);
-  for (const r of [wrong, user, password]) assert.ok(!JSON.stringify(r).includes(PASSWORD) && !JSON.stringify(r).includes(USER));
+
+  // The same field inside another origin's iframe: both origins must be approved.
+  await ops.navigate(conn, tab, origin + '/framed');
+  const inner = origin.replace('127.0.0.1', 'localhost');
+  let one;
+  for (let i = 0; i < 40; i++) {
+    one = await execute(tab, 'iframe#login >>> #pw', 'password', PASSWORD, [origin]);
+    if (one.result?.code === 'origin_mismatch') break;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert.equal(one.result.code, 'origin_mismatch'); assert.equal(one.result.input_attempted, false);
+  const both = await execute(tab, 'iframe#login >>> #pw', 'password', PASSWORD, [origin, inner]);
+  assert.deepEqual(both.result, password.result);
+  assert.equal((await conn.status()).taintedTabs, 1);
+  for (const r of [wrong, user, password, one, both]) assert.ok(!JSON.stringify(r).includes(PASSWORD) && !JSON.stringify(r).includes(USER));
 });
 

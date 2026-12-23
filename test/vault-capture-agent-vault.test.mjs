@@ -59,6 +59,7 @@ test('agent-vault writer captures through browserctrl-vault into a new item', {s
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'), '-subj', '/CN=localhost', '-days', '1'], {stdio: 'ignore'});
   const server = https.createServer({key: fs.readFileSync(path.join(dir, 'key.pem')), cert: fs.readFileSync(path.join(dir, 'cert.pem'))}, (q, r) => {
     r.setHeader('content-type', 'text/html'); r.setHeader('cache-control', 'no-store');
+    if (q.url === '/framed') return r.end(`<!doctype html><title>Console</title><iframe class="token" src="https://localhost:${server.address().port}/" style="width:500px;height:200px"></iframe>`);
     r.end(`<!doctype html><title>Token created</title><label for="tok">API token</label><input id="tok" readonly value="${TOKEN}"><button>Copy</button>`);
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -72,9 +73,9 @@ test('agent-vault writer captures through browserctrl-vault into a new item', {s
   await conn.browser('Security.setIgnoreCertificateErrors', {ignore: true});
   const origin = `https://127.0.0.1:${server.address().port}`;
   const argv = [process.execPath, `--env-file=${envFile}`, DRIVER];
-  const spec = element => ({browser: 'dia', origin, tab_owner: OWNER, element,
+  const spec = (element, frames) => ({browser: 'dia', origin, tab_owner: OWNER, element, ...(frames && {frames}),
     shape: {min_length: TOKEN.length, max_length: TOKEN.length, charset: 'base64url', prefix: 'SYNTHETIC_'}});
-  const run = element => new Promise((resolve, reject) => {
+  const run = (element, frames) => new Promise((resolve, reject) => {
     const child = spawn(PYTHON, ['-c', HARNESS, path.join(AGENT_VAULT, 'tests')], {env: {PATH: process.env.PATH, HOME: os.homedir(), ...(SOURCE && {PYTHONPATH: SOURCE})}, stdio: ['pipe', 'pipe', 'pipe']});
     let out = '', err = '';
     child.stdout.on('data', c => out += c); child.stderr.on('data', c => err += c);
@@ -83,7 +84,7 @@ test('agent-vault writer captures through browserctrl-vault into a new item', {s
       assert.ok(!out.includes(TOKEN) && !err.includes(TOKEN), 'the value reached harness output');
       try { resolve(JSON.parse(out)); } catch { reject(Error(`harness exited ${code}: ${err.slice(-2000)}`)); }
     });
-    child.stdin.end(JSON.stringify([argv, spec(element), TOKEN]));
+    child.stdin.end(JSON.stringify([argv, spec(element, frames), TOKEN]));
   });
 
   const {targetId: tab} = await conn.browser('Target.createTarget', {url: origin + '/'});
@@ -98,6 +99,23 @@ test('agent-vault writer captures through browserctrl-vault into a new item', {s
   await assert.rejects(ops.evaluate(conn, tab, "document.querySelector('#tok').value", {caller: true}), /tab_tainted/);
   assert.equal(await ops.evaluate(conn, tab, "document.querySelector('#tok').value"), '[redacted]');
   assert.deepEqual(await run({name: 'API token'}), {error: 'capture_tab_tainted'});
+
+  // The same value shown inside another origin's iframe, which the approved plan must name.
+  await conn.browser('Target.closeTarget', {targetId: tab});
+  const {targetId: outer} = await conn.browser('Target.createTarget', {url: origin + '/framed'});
+  const inner = origin.replace('127.0.0.1', 'localhost'), step = [{selector: 'iframe.token', origin: inner}];
+  let framed;
+  for (let i = 0; i < 40; i++) {
+    framed = await run({name: 'API token'}, step);
+    if (!/not_found|not_ready/.test(framed.error || '')) break;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert.deepEqual(framed, ok);
+  assert.deepEqual(await run({name: 'API token'}, step), {error: 'capture_tab_tainted'});
+  await conn.browser('Target.closeTarget', {targetId: outer});
+  await conn.browser('Target.createTarget', {url: origin + '/framed'});
+  await new Promise(r => setTimeout(r, 1000));
+  assert.deepEqual(await run({name: 'API token'}, [{...step[0], origin: 'https://login.example.com'}]), {error: 'capture_origin_mismatch'});
 });
 
 // The TOTP updater with its real approved seed shape, on a setup key shown the way GitLab,
@@ -106,14 +124,14 @@ const TOTP_HARNESS = `
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import test_totp_capture as t
-from agent_vault import write_cli
+from agent_vault.capture_fields import DESTINATIONS
 from agent_vault.errors import VaultError
 argv, origin, owner = json.loads(sys.stdin.read())
 case = t.ProviderTests()
 case.setUp()
 case.provider.configure_capture(argv)
 spec = {"browser": "dia", "origin": origin, "tab_owner": owner, "element": {"selector": "#key"},
-        "shape": dict(write_cli.TOTP_SHAPES["seed"])}
+        "shape": dict(DESTINATIONS["totp"].formats["seed"])}
 plan = {**t.PLAN, "changes": {"totp": {"capture": spec}}}
 out = {}
 try:
