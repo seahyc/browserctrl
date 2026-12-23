@@ -1,0 +1,48 @@
+name: Machine
+
+# On some days GitHub has too few macOS machines. A job that waits 15 minutes for one is cancelled
+# without running a step, and the run turns red though nothing was tested. This asks for the
+# machine again. A job that ran any step is left alone: its result stands.
+on:
+  workflow_run:
+    workflows: [Test]
+    types: [completed]
+
+# It runs no code from the branch or pull request, only the calls below.
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  ask-again:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 8
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      EVENT: ${{ github.event.workflow_run.event }}
+    steps:
+      - name: Ask again for a machine that never came
+        run: |
+          # An older run would cancel the newer one of its branch: leave it.
+          newest=$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW/runs" -f branch="$BRANCH" -f event="$EVENT" -f per_page=1 --jq '.workflow_runs[0].id')
+          if [ "$newest" != "$RUN" ]; then echo "Run $newest is newer."; exit 0; fi
+          never=0 other=0
+          while read -r job steps; do
+            if [ "$steps" = 0 ] && gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q 'not acquired by Runner'; then
+              never=$((never + 1)) last=$job
+            else
+              other=$((other + 1))
+            fi
+          done < <(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.id) \(.steps | length)"')
+          echo "$never without a machine, $other failed or cancelled otherwise"
+          if [ "$never" = 0 ]; then exit 0; fi
+          # One job can be asked for by itself. Several can only be asked for together with every
+          # failed job, so not when one of those did run.
+          if [ "$never" = 1 ]; then gh api -X POST "repos/$REPO/actions/jobs/$last/rerun"
+          elif [ "$other" = 0 ]; then gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
+          fi

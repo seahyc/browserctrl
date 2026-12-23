@@ -4,10 +4,13 @@ name: Test
 # and on macOS and Windows the tests that need no browser (paths, pipes, locks, shell quoting:
 # what differs by OS), in seconds. Their browser tests take minutes each on those runners, so
 # the full suite runs there nightly, or on demand from the Actions tab (Run workflow).
+# A job that GitHub had no machine for is asked for again by machine.yml.
 on:
   push:
+    # A branch is tested by its pull request. Testing its pushes as well ran every commit twice
+    # and asked for twice the hosted macOS machines, which are the ones in short supply.
     # dev is only ever fast-forwarded to main: the same commit, tested already.
-    branches-ignore: [dev]
+    branches: [main]
   pull_request:
   schedule:
     - cron: '0 18 * * *' # 02:00 in Singapore

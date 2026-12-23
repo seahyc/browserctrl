@@ -95,7 +95,9 @@ t('an off-canvas transformed drawer is not listed or picked; its visible opener 
   // The visible opener works, and then the drawer's link is visible and clickable by name.
   const menu = await run(['click', tab, 'Open menu']);
   assert.equal(menu.code, 0, menu.stderr);
-  await new Promise(r => setTimeout(r, 300));
+  // The drawer slides in: read when the slide is over, however slowly the page draws it.
+  const slid = await run(['eval', tab, "Promise.all(document.getElementById('drawer').getAnimations().map(a => a.finished)).then(() => document.getElementById('drawer').getBoundingClientRect().right <= innerWidth)"]);
+  assert.equal(slid.stdout.trim(), 'true', slid.stdout + slid.stderr);
   const after = JSON.parse((await run(['read', tab, '--all', '--json'])).stdout);
   const login = after.elements.find(e => e.name === 'Log In' || e.name === 'LOGIN');
   assert.ok(login, 'after opening the menu the link is listed');

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { startFixtureServer, startHeadlessBrowser, chromeBinary, TEST_PORT } from './helpers.mjs';
+import { startFixtureServer, startHeadlessBrowser, closeTarget, chromeBinary, TEST_PORT } from './helpers.mjs';
 import { fakeJev } from './fake-jev.mjs';
 import { placeTab, looksLikeTab } from '../lib/current-tab.mjs';
 
@@ -87,6 +87,10 @@ test('a word is the tab only when it reads as one; URLs, names and plan steps ne
   assert.deepEqual(placeTab(['click', 'Save'], { hasCurrent: false }), ['click', 'Save']);
   assert.equal(looksLikeTab('https://a1b2c3d4.example'), false);
   assert.equal(looksLikeTab('click "A1B2C3D4"'), false);
+  // An id can happen to have no digit; a word a person would type is not taken for one.
+  assert.equal(looksLikeTab('ABCDEFAB'), true);
+  assert.deepEqual(placeTab(['scroll', 'ABCDEFAB'], { hasCurrent: true }), ['scroll', 'ABCDEFAB']);
+  for (const word of ['facade', 'Decade', 'DEFACED', 'defacade']) assert.equal(looksLikeTab(word), false, word);
 });
 
 t('use and open set this agent’s current tab; "." and a left-out tab use it; claims and closed tabs still refuse', async () => {
@@ -133,8 +137,7 @@ t('use and open set this agent’s current tab; "." and a left-out tab use it; c
 
   // A current tab that was closed is a failure that names it.
   const full = JSON.parse((await run(['use', '--json'])).stdout).targetId;
-  await fetch(`http://127.0.0.1:${TEST_PORT}/json/close/${full}`);
-  await new Promise(r => setTimeout(r, 300));
+  await closeTarget(TEST_PORT, full);
   const stale = await run(['text']);
   assert.equal(stale.code, 6, stale.stderr);
   assert.match(stale.stderr, new RegExp(`current tab ${a} .*is closed`));
