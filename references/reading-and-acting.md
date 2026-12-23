@@ -689,7 +689,7 @@ browserctrl shot <tab> /tmp/out.png            # add --full, or --ref ref_3 / --
 browserctrl console <tab>                      # console output + uncaught errors
 browserctrl network <tab> --failed             # 4xx/5xx and failed requests
 browserctrl cookies <tab>
-browserctrl text <tab> --max-text 8000         # bounded visible text (8,000 by default; 0 = none)
+browserctrl text <tab> --max-text 8000         # bounded visible text (8,000 by default; 0 = none; over the limit: preview + full text file, exit 7)
 browserctrl text <tab> --match '评价|平台'      # only lines matching a case-insensitive regex; exit 1 if none (--count, -q)
 browserctrl text <tab> --region "Policy Document"            # a heading and what follows it, or a landmark: main, dialog, nav, aside "Filters"
 browserctrl text <tab> --from "Policy Document" --to "Grants" # from the first line containing one text to the next containing the other
@@ -698,7 +698,14 @@ browserctrl table <tab> [--csv|--json|--jsonl]                # the main table o
 browserctrl find <tab> "Go to next page" --enabled -q   # exit 0 if an enabled control matches, else 1
 browserctrl html <tab> [selector]
 browserctrl eval <tab> "location.href"
+browserctrl eval <tab> 'JSON.stringify(data)' --max-text 0   # print the whole result (default limit 8,000; over it prints a preview + file, exit 7)
 ```
+
+`read`, `text`, `table`, `items`, `html` and `eval` never cut silently: over their limit the
+whole output is saved to a 0600 file under `<data>/spill` (cleaned after 24 h), stdout shows a
+short marked preview and the path, stderr repeats the notice, and the exit code is 7. `--json`
+stays valid JSON with `truncated`, `length`, `path` and `preview`. `--max-text 0` (or `--max 0`
+/ `--all` for table/items) prints everything.
 
 Console and network are buffered by the daemon from the moment it attaches to
 a tab, so reload after attaching if you need the events from page load.

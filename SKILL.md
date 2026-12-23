@@ -40,10 +40,20 @@ Use the `browserctrl` CLI on PATH. `browserctrl help` is a short overview; `brow
 | 4 | no browser or daemon |
 | 5 | refused (claimed tab, cool-down, a committing control, a protected tab) |
 | 6 | other failure (timeout, closed tab, page error) |
+| 7 | output was over its size limit: a marked preview and the path of the full output (mode 0600) were printed; nothing was cut silently |
 
 - Read reports in full. Don't cut an action's or a `do` plan's report with `| tail`, `| head` or
   `| grep`, and don't send it to `/dev/null`: that hides the stop reason and the exit code. Use
   `-q` for quiet output and test the exit code: `browserctrl find "$t" "Next" --enabled -q && …`.
+- **Bounded output is never cut silently.** `eval`, `text`, `read`, `table`, `items` and `html`
+  have size limits (eval/text/read/html 8,000 characters; table 500 rows; items 8 groups ×
+  30 items each). Over a limit the whole output is saved to a private file under `<data>/spill`
+  (mode 0600, cleaned after 24 h), stdout carries only a short marked preview and the path,
+  stderr repeats the notice, and the exit code is 7 (stderr, not stdout, carries the notice for
+  line-shaped output like `grep`/`text --match`, whose stdout gets only complete preview lines).
+  With `--json` the stdout is valid JSON `{truncated:true, length, path, preview, …}`. Pass
+  `--max-text 0` (eval/text/read/html) or `--max 0` / `--all` (table/items) to print everything.
+  Vault-tainted tabs never spill: `eval` is refused there (exit 5).
 - `--json` on read commands gives one object, `--jsonl` one record per line.
 - Page text works like a file, through the commands' own Unix spellings. Their stdout is only
   the lines, so they pipe cleanly (`| wc -l`, `| sort`, `| xargs`), and notices go to stderr:
@@ -212,7 +222,7 @@ the CLI prints credential-shaped strings (provider token formats, `Bearer …`, 
 high-entropy words) as `[redacted credential]`; a page's "Copy" button may copy a whole
 command with the secret in it, so don't paste the clipboard into a shell either.
 When a value the page builds must reach a file intact and unread (a kubeconfig from an API
-call, for example), use `eval <tab> '<js>' --out <file>`: the result goes straight to a 0600
+call, for example), use `eval <tab> '<js>' --out <file>` (raw and unredacted): the result goes straight to a 0600
 file, skips the redaction, and only its size is printed. `--force` replaces an existing file.
 
 ## Safety

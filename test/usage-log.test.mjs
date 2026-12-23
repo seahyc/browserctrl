@@ -238,3 +238,17 @@ test('exit 1 is a no-match answer, not a failure; exit 2 and above are failures'
   const text = formatUsageReport(r);
   assert.match(text, /fail\s+no-match/);
 });
+
+test('exit 7 is a truthful spill, not a failure; the report counts it separately', () => {
+  const T = 1_700_000_000;
+  const rows = [
+    { t: T, d: 10, c: 'eval', x: 7, s: 'a' }, { t: T + 1, d: 10, c: 'eval', x: 0, s: 'a' },
+    { t: T + 2, d: 10, c: 'eval', x: 7, s: 'a' }, { t: T + 3, d: 10, c: 'eval', x: 6, s: 'a' },
+  ];
+  const r = usageReport(rows);
+  const ev = r.commands.find(c => c.c === 'eval');
+  assert.ok(Math.abs(ev.failRate - 0.25) < 1e-9, 'only exit 6 is a failure');
+  assert.equal(ev.noMatchRate, 0);
+  assert.ok(Math.abs(ev.spilledRate - 0.5) < 1e-9);
+  assert.match(formatUsageReport(r), /fail\s+no-match\s+spill/);
+});

@@ -42,6 +42,7 @@ There is no default browser. See [connecting.md](connecting.md).
 | `BROWSERCTRL_TAPS` | `<config>/taps` | Tapped recipe repositories. |
 | `BROWSERCTRL_CAPTCHA_PLUGINS` | none | Comma list of captcha solver plugin files, besides those in `<config>/plugins/`. |
 | `BROWSERCTRL_JEV_ENV` | `<config>/jev.env`, then `~/.config/browserctrl/jev.env`, then `~/.config/jev/jev.env` | Files holding `TYPESAFE_API_KEY=...`; the first one with a key wins. Setting `BROWSERCTRL_JEV_ENV` reads only that file. |
+| `BROWSERCTRL_SPILL_DIR` | `<data>/spill` | Folder for the complete output files saved when a bounded command prints a preview (mode 0600; files older than 24 h are deleted). |
 | `BROWSERCTRL_STATE_DIR` | `<state>` | Folder for the prefetch bookkeeping file only. |
 | `BROWSERCTRL_COOLDOWN` | `<state>/cooldown.json` | Sites cooling down after a challenge. |
 | `BROWSERCTRL_RECIPE_TABS` | `<state>/recipe-tabs.json` | Tabs recipes opened. |

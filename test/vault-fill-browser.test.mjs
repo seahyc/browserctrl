@@ -4,7 +4,8 @@ import https from 'node:https';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {connect} from '../lib/daemon.mjs';
 import net from 'node:net';
 import {SOCK, agentId} from '../lib/env.mjs';
@@ -13,6 +14,7 @@ import {deepTextExpression} from '../lib/refs.mjs';
 import {submitVaultFill, daemonTrusted} from '../lib/vault-fill.mjs';
 import {chromeBinary, startHeadlessBrowser, TEST_PORT} from './helpers.mjs';
 
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER = 'synthetic-user@example.com';
 const PASSWORD = 'Synth&Pass"word<1>';
 const escape = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -127,6 +129,19 @@ test('protected field fill v2 in isolated HTTPS Chromium', {skip: !chromeBinary(
     // The app's own state received the value; only its length is shown.
     assert.equal(await ops.evaluate(conn, id, "document.querySelector('#len').textContent"), String(PASSWORD.length));
     await assert.rejects(ops.evaluate(conn, id, '1', {caller: true}), /tab_tainted/);
+    // A bounded eval on a vault-tainted tab is refused before any value can be spilled,
+    // automatically or with --out.
+    const spillDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-taint-spill-'));
+    t.after(() => fs.rmSync(spillDir, {recursive: true, force: true}));
+    const cliEnv = {...process.env, BROWSERCTRL_SPILL_DIR: spillDir, BROWSERCTRL_USAGE_LOG: '0', BROWSERCTRL_BROWSER: ''};
+    const cliArgs = [path.join(ROOT, 'bin/browserctrl.mjs'), 'eval', id, 'JSON.stringify(Array(4000).fill(1234))', '--port', String(port)];
+    const spilled = spawnSync(process.execPath, cliArgs, {env: cliEnv, encoding: 'utf8'});
+    assert.equal(spilled.status, 5, spilled.stderr);
+    assert.equal(fs.readdirSync(spillDir).length, 0, 'no value is saved from a vault-tainted tab');
+    const outFile = path.join(spillDir, 'out.json');
+    const outCli = spawnSync(process.execPath, [...cliArgs, '--out', outFile], {env: cliEnv, encoding: 'utf8'});
+    assert.equal(outCli.status, 5, outCli.stderr);
+    assert.equal(fs.existsSync(outFile), false, '--out refuses a tainted tab too');
     await ops.click(conn, id, {selector: '#submit'});
     await until(id, "location.pathname==='/done' && document.readyState==='complete'", true);
     assert.equal(posted.at(-1), PASSWORD);
