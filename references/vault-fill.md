@@ -30,10 +30,11 @@ generated fresh for each call.
    opened through browserctrl (`tab_not_dedicated`), because lifting the taint
    resets the tab's history. Read the page (`read`) to
    get a ref for the input, or choose a CSS selector that matches exactly one
-   element.
+   element. A field in a cross-origin iframe has no ref: see
+   [Fields inside a frame](#fields-inside-a-frame).
 3. Call the approved lease with `tab_id` (the full target ID, or the unique
    prefix `open --id` prints; a prefix that fits two tabs is `tab_ambiguous`),
-   `element` (`@e12`, `e12`, `ref_3`, or CSS) and `field`. Every browserctrl
+   `element` (`@e12`, `e12`, `ref_3`, CSS, or a frame path) and `field`. Every browserctrl
    command takes the same ref spellings (`click @e12`, `click e12`, `click ref_3`).
 4. Check the receipt. Then click Next or Sign in yourself with an ordinary
    `click`; a fill never submits. Repeat for the next step: username, Next,
@@ -55,7 +56,7 @@ executor should build its stdin request: one JSON line, at most 32 KiB.
   "request_id": "stable-unique-id",
   "deadline": 1761200000,
   "destination": {"browser": "dia", "origins": ["https://accounts.example.com"],
-                  "tab_id": "FULL_TARGET_ID", "element": "@e12 or CSS selector"},
+                  "tab_id": "FULL_TARGET_ID", "element": "@e12, CSS selector or frame path"},
   "field": "password",
   "value": "..."
 }
@@ -69,7 +70,7 @@ executor should build its stdin request: one JSON line, at most 32 KiB.
 | `destination.browser` | A configured Chromium browser name, such as `dia` |
 | `destination.origins` | 1–8 distinct exact HTTPS origins |
 | `destination.tab_id` | The full target ID, or a unique prefix of it (8–128 characters) |
-| `destination.element` | Ref or CSS selector, at most 512 characters |
+| `destination.element` | Ref, CSS selector or [frame path](#fields-inside-a-frame), at most 512 characters |
 | `field` | `username`, `password` or `totp` |
 | `value` | The one resolved value, 1–8192 characters |
 
@@ -102,7 +103,7 @@ A request that is malformed gets one fixed code per kind of mistake (no input at
 | `invalid_deadline` | the deadline must be in the future and at most 120 s away |
 | `invalid_destination`, `invalid_browser`, `invalid_origins` | the destination's shape, browser name, or origins |
 | `invalid_tab` | `tab_id` is not 8–128 characters of `A-Za-z0-9_-` |
-| `invalid_element` | `element` is empty or longer than 512 characters |
+| `invalid_element` | `element` is empty, longer than 512 characters, or a malformed frame path |
 | `invalid_fields` | the field name or value |
 | `tab_not_found`, `tab_ambiguous` | no page, or several pages, start with that `tab_id` |
 | `tab_not_owned` | the tab is claimed by another identity: open it with `open --for-vault` |
@@ -128,11 +129,11 @@ Older pinned copies of the driver answer `invalid_request` for all of the first 
    history entry. Anything else gives `tab_not_dedicated` with no input
    attempted and the request ID unused. Later fills on a tainted tab skip this.
 3. `element` resolves to exactly one connected, visible, enabled, writable
-   `<input>` in the top document or a same-process frame. Refs may reach into
-   open shadow DOM; CSS searches the top document only (`element_not_found`,
-   `element_not_visible`, `element_not_editable`).
-4. The top-level origin **and** the origin of the element's document are in
-   `origins` (`origin_mismatch`).
+   `<input>` in the top document, a same-origin frame, or the frame a path names.
+   Refs may reach into open shadow DOM; CSS searches one document
+   (`element_not_found`, `element_not_visible`, `element_not_editable`).
+4. The top-level origin, the origin of the element's document **and** every frame
+   between them are in `origins` (`origin_mismatch`).
 5. Field kinds: `password` needs `type=password`; `totp` needs text, tel, number
    or password; `username` needs text, email or tel (`element_kind_mismatch`).
 6. The daemon focuses the element, repeats checks 4 and 5 in the same turn, then
@@ -234,6 +235,41 @@ the group (`fill_focus_lost`), and a box count that differs from the code types 
 one rule in `CELL_RULES` in `lib/vault-code-boxes.mjs`, plus a case in
 `test/vault-code-boxes-browser.test.mjs`.
 
+## Fields inside a frame
+
+A sign-in or verification form is often an iframe from another origin. Name its field with a path:
+up to three frame steps, then a CSS selector, joined by ` >>> ` (with the spaces).
+
+```text
+iframe#login >>> input[name=code]
+3B3676373CDD1D5BB347B8C5BAEF7B6A >>> #code
+```
+
+- A frame step is a CSS selector that matches exactly one visible `<iframe>` in the document
+  before it, or, as the first step only, a frame id. An id names any frame of the tab at any
+  depth, and tells apart frames a selector cannot. It changes when the frame is created again.
+- `browserctrl frame <tab> --fields --json` lists the controls of every cross-origin frame, each
+  with the `element` string to pass. It says whether a field is filled, never with what.
+- The last part is always CSS: a snapshot has no refs inside a cross-origin frame. For split code
+  boxes name any one box, as in the page itself.
+- Press the form's button with `browserctrl frame <tab> --match <url part> --selector <css> --click`.
+
+**Which origins must be approved: all of them.** The frame's own origin, the tab's page and any
+frame in between must each be in `origins`. The value only reaches the frame, but the pages
+around it decide which frame is on show, where it sits and when it is replaced, so a page the
+owner did not name may not host the fill. An approval that lists only the page, or only the
+frame, gives `origin_mismatch`; the operation then needs a new approval with both.
+
+The origins are read from the browser (`location.origin` and `location.ancestorOrigins`) in the
+frame, in the same turn as the focus, and again before every key. A frame that navigates, goes
+away or loses the focus gets no further key. A sandboxed frame without an origin of its own is
+refused. Other refusals before input: `frame_not_found`, `frame_ambiguous`, `frame_not_visible`.
+
+The whole tab is tainted, frames included: `frame --eval`, raw CDP, screenshots and events on a
+frame's own target are refused, and reads of a frame are redacted. The frame may share the tab's
+process (same site) or run in another; both work the same way. A new way to name a frame is one
+entry in `STEPS` in `lib/vault-frames.mjs`.
+
 ## Protected capture (v3)
 
 The mirror of a fill: one value a page displays, such as a newly created API token, goes
@@ -259,6 +295,10 @@ browserctrl agent id), the element and the value's shape. The request names no t
 title, then placeholder, whitespace-normalised, exact), or both. A name alone searches inputs
 and textareas. Charsets are `printable` (ASCII without spaces), `base64url`, `base64`,
 `alphanumeric` and `hex`.
+
+A value inside a frame adds `"frames": [{"selector": "iframe#setup", "origin": "https://id.example.com"}]`
+to `destination`: one to three steps from the page inwards, each with the exact origin the owner
+approved for it. `origin` stays the tab's own page, and `element` is looked up in the last frame.
 
 The daemon checks, in order: no recording or capture running; exactly one page target claimed
 by `tab_owner` whose URL is at `origin` (`tab_not_found`, `tab_ambiguous`), not already
@@ -345,8 +385,8 @@ the page.
 
 ## Limits
 
-Safari is not supported. Cross-process frames are not reachable. A passkey ceremony runs in
-the top frame of a Chromium-family browser only, and briefly selects its tab. Protection
+Safari is not supported. A frame inside a shadow root is reachable only by its id. A passkey
+ceremony runs in the top frame of a Chromium-family browser only, and briefly selects its tab. Protection
 covers browserctrl's mediated channels, not direct CDP on the debugging port,
 another automation tool, OS screenshots or other same-user programs. The
 approved site receives the value and must be trusted; lease expiry does not log

@@ -78,13 +78,13 @@ sending the value, the driver asks the OS which process listens on the daemon
 socket and requires it to run this install's `lib/daemon-run.mjs`; otherwise it
 fails with `daemon_untrusted`. This stops a stray development daemon, not hostile
 same-user code. The daemon checks the tab claim, resolves the element to one
-visible, enabled, writable input, requires both the top-level and the element's
-document origin to be approved, checks the input type against the field, focuses
+visible, enabled, writable input, requires the top-level origin, the element's
+document origin and that of every frame between them to be approved, checks the input type against the field, focuses
 it, repeats the origin and type checks, and inserts the value with CDP
 `Input.insertText`. Checks run in an isolated world without the value. The value
 never appears in a `Runtime.evaluate` expression, a log, a marker or a recording.
 
-A filled tab is tainted. It refuses caller JavaScript, raw CDP passthrough,
+A filled tab is tainted, with every frame in it. It refuses caller JavaScript, raw CDP passthrough,
 screenshots, video, recording and console or network capture, and keeps no
 console, network or recorder events. Structured reads and actions still work,
 and every daemon reply is redacted for each filled value in raw, URI-encoded and

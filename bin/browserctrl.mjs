@@ -51,6 +51,7 @@ import * as finder from '../lib/find.mjs';
 import * as usageLog from '../lib/usage-log.mjs';
 import * as recording from '../lib/recording.mjs';
 import { page } from '../lib/page/index.mjs';
+import * as frames from '../lib/frame.mjs';
 import { EXIT, exitCodeFor, exitError, safariResultCode } from '../lib/exit-codes.mjs';
 import { guardStream, redactionOn } from '../lib/credentials.mjs';
 import { writeEvalResult, EVAL_PRINT_MAX } from '../lib/eval-out.mjs';
@@ -1763,44 +1764,52 @@ const main = async () => {
         return out(res);
       }
       case 'frame': {
-        // An out-of-process iframe is its own CDP target. Work in its session:
-        // select it by URL substring, or exactly by target id after --list.
+        // A cross-origin iframe: from another site it is its own CDP target, from the tab's
+        // site it shares the tab's process. The daemon finds the right session for either.
         const spec = flags.target || flags.match || flags.url;
+        const rows = async () => {
+          const all = await frames.listFrames(targetId, {
+            targets: async () => (await conn.browser('Target.getTargets')).targetInfos,
+            tree: async id => (await conn.send(targetId, 'Page.getFrameTree', {}, timeoutMs, id === targetId ? {} : { frame: id })).frameTree,
+          });
+          return frames.crossOriginFrames(all).filter(f => !spec || f.frameId === spec || f.url.includes(spec));
+        };
         if (flags.list) {
-          const { targetInfos } = await conn.browser('Target.getTargets');
-          const inTab = async frameId => {
-            const seen = new Set();
-            let current = frameId;
-            while (current && !seen.has(current)) {
-              seen.add(current);
-              const { targetInfo } = await conn.browser('Target.getTargetInfo', { targetId: current });
-              if (!targetInfo) return false;
-              if (targetInfo.targetId === targetId) return true;
-              current = targetInfo.parentId || targetInfo.parentFrameId;
-            }
-            return false;
-          };
-          const frames = [];
-          for (const t of targetInfos.filter(t => t.type === 'iframe' && (!spec || String(t.url || '').includes(spec)))) {
-            if (await inTab(t.targetId)) frames.push(t);
-          }
-          if (flags.json) return out(frames.map(t => ({ targetId: t.targetId, url: t.url })));
-          if (!frames.length) return say('No iframe targets.');
-          return say(frames.map(t => `${t.targetId}  ${t.url}`).join('\n'));
+          const found = await rows();
+          if (flags.json) return out(found.map(f => ({ targetId: f.frameId, url: f.url, origin: f.origin })));
+          if (!found.length) return say('No cross-origin iframes.');
+          return out(found.map(f => `${f.frameId}  ${f.url}`).join('\n'));
         }
-        if (!spec) throw new Error('Usage: browserctrl frame <tab> --match <url substring> | --target <id> [--list] [--eval <expression>] [--selector <css> --fill <text>|--click] [--text]');
-        const frameSend = (method, params = {}, ms = timeoutMs) =>
-          conn.send(targetId, method, params, ms, { frame: spec });
-        const evalInFrame = async expression => {
-          const r = await frameSend('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+        if (flags.fields) {
+          const found = [];
+          for (const f of await rows()) {
+            const r = await conn.send(targetId, 'Runtime.evaluate', { expression: page('frame-fields'), returnByValue: true }, timeoutMs, { frame: f.frameId });
+            found.push({ targetId: f.frameId, url: f.url, origin: f.origin, fields: (r.result?.value || []).map(e => ({ ...e, element: `${f.frameId} >>> ${e.selector}` })) });
+          }
+          if (flags.json) return out(found);
+          if (!found.length) return say('No cross-origin iframes.');
+          return out(found.map(f => [`${f.targetId}  ${f.url}`, ...f.fields.map(e =>
+            `  ${e.kind.padEnd(9)} ${(e.name || '-').padEnd(28)} ${e.selector}${e.maxLength ? ` (max ${e.maxLength})` : ''}${e.disabled ? ' (disabled)' : ''}${e.filled ? ' (filled)' : ''}`)].join('\n')).join('\n'));
+        }
+        if (!spec) throw new Error('Usage: browserctrl frame <tab> --match <url substring> | --target <id> [--list|--fields] [--eval <expression>] [--selector <css> --fill <text>|--click] [--text]');
+        const frameSend = (method, params = {}, ms = timeoutMs, opts = {}) =>
+          conn.send(targetId, method, params, ms, { ...opts, frame: spec });
+        const evalInFrame = async (expression, opts) => {
+          const r = await frameSend('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, timeoutMs, opts);
           if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'The iframe expression failed.');
           return r.result?.value;
         };
+        // Where to click, in the coordinates of the session's own viewport: for a frame inside
+        // the tab's process that is the tab's, which the page's own rectangles do not know.
         const point = async selector => {
-          const expr = `(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,tag:e.tagName,type:e.type};})()`;
-          const p = await evalInFrame(expr);
-          if (!p) throw new Error(`No element matches ${JSON.stringify(selector)} in the iframe.`);
-          return p;
+          const q = `document.querySelector(${JSON.stringify(selector)})`;
+          const kind = await evalInFrame(`(()=>{const e=${q};if(!e)return null;e.scrollIntoView({block:'center'});return {tag:e.tagName,type:e.type};})()`);
+          if (!kind) throw new Error(`No element matches ${JSON.stringify(selector)} in the iframe.`);
+          const el = await frameSend('Runtime.evaluate', { expression: q });
+          const { quads } = await frameSend('DOM.getContentQuads', { objectId: el.result?.objectId });
+          if (!quads?.length) throw new Error(`${JSON.stringify(selector)} is not visible in the iframe.`);
+          const [x1, y1, x2, y2, x3, y3, x4, y4] = quads[0];
+          return { ...kind, x: (x1 + x2 + x3 + x4) / 4, y: (y1 + y2 + y3 + y4) / 4 };
         };
         const press = async ({ x, y }) => {
           await frameSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -1832,7 +1841,7 @@ const main = async () => {
         if (flags.eval !== undefined) {
           const expr = typeof flags.eval === 'string' ? flags.eval : positional.slice(2).join(' ');
           if (!expr) throw new Error('--eval needs an expression.');
-          const value = await evalInFrame(expr);
+          const value = await evalInFrame(expr, { caller: true });
           return out(value === undefined ? null : value);
         }
         const url = await evalInFrame('location.href');

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickFrameTarget } from '../lib/frame.mjs';
+import { listFrames, crossOriginFrames, pickFrame, pickFrameTarget } from '../lib/frame.mjs';
 
 const A = 'A'.repeat(32), B = 'B'.repeat(32), C = 'C'.repeat(32);
 const targets = [
@@ -31,4 +31,32 @@ test('no match names the iframes that do exist', () => {
 
 test('an empty selector is refused', () => {
   assert.throws(() => pickFrameTarget(targets, '  '), /Give an iframe URL substring/);
+});
+
+// A tab whose own process holds a same-origin and a same-site frame; another site's frame sits
+// inside the latter, in a process of its own.
+const [TAB, OWN, SITE, OTHER] = ['1', '2', '3', '4'].map(c => c.repeat(32));
+const node = (id, url, childFrames = []) => ({ frame: { id, url, securityOrigin: new URL(url).origin }, childFrames });
+const trees = {
+  [TAB]: node(TAB, 'https://www.example.com/', [node(OWN, 'https://www.example.com/login'), node(SITE, 'https://login.example.com/')]),
+  [OTHER]: node(OTHER, 'https://id.other.example/login'),
+};
+const list = () => listFrames(TAB, {
+  targets: async () => [{ type: 'page', targetId: TAB }, { type: 'iframe', targetId: OTHER, parentId: TAB, parentFrameId: SITE }, { type: 'iframe', targetId: A, parentFrameId: B }],
+  tree: async id => trees[id],
+});
+
+test('lists every frame of a tab, in its process or not, and no other tab\'s', async () => {
+  const rows = await list();
+  assert.deepEqual(rows.map(r => [r.frameId, r.parentFrameId, r.targetId, r.depth, r.crossOrigin]), [
+    [TAB, null, TAB, 0, false], [OWN, TAB, TAB, 1, false], [SITE, TAB, TAB, 1, true], [OTHER, SITE, OTHER, 2, true]]);
+  assert.deepEqual(crossOriginFrames(rows).map(r => r.frameId), [SITE, OTHER]);
+});
+
+test('an address names a cross-origin frame; an id names any frame but the tab itself', async () => {
+  const rows = await list();
+  assert.equal(pickFrame(rows, 'other.example').frameId, OTHER);
+  assert.throws(() => pickFrame(rows, 'www.example.com/login'), /No iframe target matches/);
+  assert.equal(pickFrame(rows, OWN).frameId, OWN);
+  assert.throws(() => pickFrame(rows, TAB), /No iframe target matches/);
 });

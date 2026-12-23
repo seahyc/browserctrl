@@ -110,7 +110,8 @@ browserctrl read a1b2c3d4 --json --max-text 8000
   not there at the previous read (a menu that just opened, a row that loaded).
 - `loading:` appears when the document is still loading, shows skeleton or placeholder
   blocks, or has almost no content: wait and read again. Same-origin iframe controls are
-  listed `(in frame)` and click correctly; cross-origin frames are listed in `stats`.
+  listed `(in frame)` and click correctly; cross-origin frames are listed in `stats`,
+  and `frame <tab> --fields` lists their controls.
 
 Refs are invalidated by navigation and by the next `read`. Using a stale ref
 returns "re-run browserctrl read" instead of clicking whatever now sits in that slot.

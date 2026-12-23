@@ -62,6 +62,11 @@ test('element names refs with or without @, otherwise CSS',()=>{
   assert.deepEqual(elementSpec('ref_3'),{ref:'ref_3'});
   assert.deepEqual(elementSpec('input[type=password]'),{selector:'input[type=password]'});
   assert.deepEqual(elementSpec('@e12 input'),{selector:'@e12 input'});
+  assert.deepEqual(elementSpec('iframe#a >>> iframe >>> #code'),{frames:['iframe#a','iframe'],selector:'#code'});
+  const id='3B3676373CDD1D5BB347B8C5BAEF7B6A';
+  assert.deepEqual(elementSpec(`${id} >>> #code`),{frames:[id],selector:'#code'});
+  // A ref after a frame step, an empty step, an id after another step, or too many steps.
+  for(const bad of ['iframe >>> @e12',' >>> #code','iframe >>>  >>> #code',`iframe >>> ${id} >>> #code`,'a >>> b >>> c >>> d >>> #code'])assert.equal(elementSpec(bad),null,bad);
 });
 
 test('redactor replaces raw, URI-encoded and HTML-entity forms everywhere in a reply',()=>{
@@ -359,7 +364,11 @@ test('v3 capture validation is exact and bounded; shape rules fail closed',async
   assert.equal(validateVaultCapture(capture()).version,3);
   assert.equal(validateVaultCapture(capture(r=>delete r.destination.element.name)).version,3);
   assert.equal(validateVaultCapture(capture(r=>delete r.destination.element.selector)).version,3);
+  const step={selector:'iframe#setup',origin:'https://id.example.com'};
+  assert.equal(validateVaultCapture(capture(r=>r.destination.frames=[step])).version,3);
   const bad=[
+    r=>r.destination.frames=[], r=>r.destination.frames=null, r=>r.destination.frames=[step,step,step,step], r=>r.destination.frames=[{selector:'iframe'}],
+    r=>r.destination.frames=[{...step,origin:'https://id.example.com/'}], r=>r.destination.frames=[{...step,origin:'http://id.example.com'}], r=>r.destination.frames=[{...step,selector:' '}], r=>r.destination.frames=[{...step,name:'x'}],
     r=>r.version=2, r=>r.extra=1, r=>r.value='x', r=>delete r.shape, r=>r.deadline=Date.now()/1000+121,
     r=>r.destination.tab_id='ABCDEF1234567890', r=>r.destination.browser='safari', r=>r.destination.origin='http://dash.example.com',
     r=>r.destination.origin='https://dash.example.com/', r=>r.destination.origin='https://u:p@dash.example.com', r=>r.destination.origins=['https://dash.example.com'],
@@ -388,4 +397,18 @@ test('a setup key shown in groups is captured whole and recognised however a pag
     assert.equal(createRedactor([seed])(`Key: ${shown}.`),'Key: [redacted].');assert.ok(containsSecret(shown,[seed]));
   }
   assert.equal(containsSecret('nothing to see in this page text',[seed]),false);
+});
+
+test('the iframes of a tab in a passkey ceremony are held with it',async()=>{
+  const g=gate(),call={op:'cdp',targetId:'FRAME',method:'Runtime.evaluate',mediated:true,caller:true};
+  const refused=async tabOf=>{await g.locate(call,tabOf);return Boolean(g.refusal(call));};
+  assert.equal(await refused(async()=>assert.fail('nothing is protected, so nothing is looked up')),false);
+  g.hold('TAB');
+  assert.equal(await refused(async()=>'OTHER'),false);
+  g.closed('FRAME');
+  // Unknown is protected; once the tab is known, that decides.
+  assert.equal(await refused(async()=>{throw Error('gone');}),true);
+  assert.equal(await refused(async()=>'TAB'),true);
+  g.release('TAB');
+  assert.equal(g.refusal(call),null);
 });
