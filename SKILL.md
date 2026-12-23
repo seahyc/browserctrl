@@ -215,6 +215,12 @@ reads still work, with values redacted. For Safari, read the Safari section of
 [vault entry](references/vault-entry.md#safari-27). A tab claim is not vault permission, and
 lease expiry does not log out the website.
 
+For a passkey, never add a virtual authenticator yourself (`cdp WebAuthn.*`): agent-vault's
+`task write-plan passkey register|use` saves a site's passkey on its vault item and signs in
+with it, in a tab you opened under the plan's tab owner
+([protected passkey ceremony](references/vault-fill.md#protected-passkey-ceremony-v8)). The
+tab is selected briefly while it runs.
+
 When a site shows a new secret once (an API token), don't read or copy it: agent-vault's
 protected capture saves it from the tab into a new vault item and taints the tab
 ([protected capture](references/vault-fill.md#protected-capture-v3)). As a net under that,
