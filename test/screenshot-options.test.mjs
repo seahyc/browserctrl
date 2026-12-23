@@ -114,6 +114,16 @@ test('a headless capture that stalls is retried once in front with the full dead
   ]);
 });
 
+// Given up half way, such a capture leaves the page at the size it was resized to: the mouse
+// wheel then never scrolls that tab again.
+test('a headless capture beyond the viewport is made once, with the tab already in front', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shot-beyond-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const {conn, calls} = stallingConn({commandLine: 'chrome --headless=new'});
+  await assert.rejects(screenshot(conn, 'T'.repeat(16), {region: {x: 0, y: 0, width: 10, height: 10}, path: path.join(dir, 'a.png')}), /timed out/);
+  assert.deepEqual(calls.filter(c => c.method.startsWith('Page.')).map(c => [c.method, c.timeout]), [['Page.bringToFront', 5000], ['Page.captureScreenshot', 30000]]);
+});
+
 test('a headful capture keeps one full attempt and is never brought to front', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shot-headful-'));
   t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
