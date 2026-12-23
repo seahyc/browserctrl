@@ -97,3 +97,11 @@ refuses a tab with earlier history unless browserctrl opened it
 the taint. Taints are also recorded in a values-free marker; after a daemon
 restart a marked tab allows only closing, then the v1 recovery command. See
 [protected field fill](references/vault-fill.md).
+
+A protected passkey ceremony (v8) puts a private key into the browser for the length of one
+call: a Chrome DevTools Protocol (CDP) virtual authenticator answers the page's WebAuthn
+request at one approved origin and relying party ID. The tab is held (the same refusals as
+a taint) from before the authenticator exists until the browser confirms it is gone, and
+`WebAuthn.*` events, which carry the key, are dropped before any trace or buffer. The key
+travels only on the driver's private pipe. As with fills, this does not cover another
+program of the same user talking to the debugging port directly.

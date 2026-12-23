@@ -277,9 +277,76 @@ reply redacts it. Only the capture's own reply carries the value, to the driver,
 writer's private pipe. A refusal is `{"status":"failed","verification":"not_verified","code":"..."}`.
 Capture protects the value from the moment it is read; before that it is an ordinary page.
 
+## Protected passkey ceremony (v8)
+
+A passkey for a website can live in the same vault item as its password. Two calls let
+agent-vault's trusted provider put one there and sign in with it, without the key ever
+reaching an agent. Both answer the page's own WebAuthn request with a Chrome DevTools
+Protocol (CDP) virtual authenticator that exists only for the call. See agent-vault's
+`task write-plan passkey register|use`.
+
+The owner's plan fixes the browser, one exact HTTPS origin, a **tab owner** and the relying
+party ID (`rp_id`), which must be the origin's host or a parent domain of it. Optionally it
+names the one page control (`trigger`: a CSS `selector`, an accessible `name`, or both) that
+starts the ceremony; without it the call waits up to 45 seconds for the page to ask.
+
+```json
+{
+  "version": 8,
+  "request_id": "stable-unique-id",
+  "deadline": 1761200000,
+  "destination": {"browser": "dia", "origin": "https://gitlab.example.com",
+                  "tab_owner": "agent-vault-passkey"},
+  "passkey": {"action": "register", "rp_id": "gitlab.example.com",
+              "trigger": {"name": "Add passkey"}}
+}
+```
+
+`"action": "assert"` signs in and also carries `credential`: `credential_id`, `private_key`
+(PKCS#8, ECDSA P-256 only, the kind Bitwarden stores), optional `user_handle` (all base64url
+without padding) and `sign_count`. The request arrives on the driver's stdin and is never
+logged.
+
+The daemon checks, in order: no recording or capture running; exactly one page target claimed
+by `tab_owner` whose URL is at `origin` (`tab_not_found`, `tab_ambiguous`); not held by
+another ceremony, orphaned by a restart or tainted by another owner (`tab_tainted`); the
+request ID unused; the top frame at `origin` (`origin_mismatch`). The tab is then **held**:
+until the call ends it refuses caller JavaScript, raw CDP, screenshots and recording exactly
+like a tainted tab, and the daemon drops every `WebAuthn.*` event before its trace and event
+buffers, because those events carry the private key.
+
+Chrome refuses WebAuthn in a tab that is not showing, so a background tab is selected in its
+window for the ceremony (`Target.activateTarget`, which does not bring the browser to the
+front) and the previously selected tab is selected again afterwards. A tab that still does
+not show (a locked screen, a minimised window) fails with `tab_not_visible`.
+
+Then: any earlier virtual authenticator on the tab is removed, a fresh one is added (CTAP2,
+internal, resident keys, user verification, automatic presence), an `assert` imports its
+credential, the trigger is clicked with a real mouse event (`trigger_not_found`,
+`trigger_ambiguous`, `trigger_not_visible`), and the daemon polls the authenticator until a
+credential appears or the stored one's signature counter moves (`passkey_not_requested`).
+
+- **register** returns the new credential only if its relying party ID equals `rp_id`
+  (`rp_mismatch`) and its key is P-256 (`passkey_key_unsupported`): the driver writes
+  `{"status":"completed","verification":"registered","credential":{...}}` to its stdout, the
+  trusted provider's private pipe. The browser itself refuses a relying party ID the page's
+  origin may not use.
+- **assert** turns automatic presence off, reads the counter once more and returns
+  `{"status":"completed","verification":"asserted","sign_count":N}`. A page at another
+  origin, or one asking for another relying party ID, gets no signature: the browser finds no
+  matching credential. If the call fails after the key was imported, the counter is read
+  before any refusal is reported, so a signature that did happen is never reported as none.
+
+The authenticator stays for a moment after it has answered, so the page has its result
+before anything is removed. Whatever happens, the virtual authenticator is removed and the
+WebAuthn domain disabled before the call returns. The hold lifts only when the browser confirms that; otherwise the
+tab stays protected until it closes. A ceremony leaves no taint: nothing secret remains in
+the page.
+
 ## Limits
 
-Safari is not supported. Cross-process frames are not reachable. Protection
+Safari is not supported. Cross-process frames are not reachable. A passkey ceremony runs in
+the top frame of a Chromium-family browser only, and briefly selects its tab. Protection
 covers browserctrl's mediated channels, not direct CDP on the debugging port,
 another automation tool, OS screenshots or other same-user programs. The
 approved site receives the value and must be trusted; lease expiry does not log
