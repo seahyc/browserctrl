@@ -50,3 +50,31 @@ test('listing and resolving never dispose a stale anonymous context', async () =
     anonymousContexts.release(port, staleOriginalTarget);
   }
 });
+
+test('listing leaves a tab that does not answer the focus probe untouched', async () => {
+  // A suspended tab times out the probe. Diagnosing it (thaw, a second evaluate) would claim it
+  // for the caller: `tabs` under a vault plan's tab owner then made that owner's capture or
+  // passkey call at the same site fail as ambiguous.
+  const sent = [];
+  const conn = {
+    port: 65433,
+    async browser() {
+      return { targetInfos: [
+        { targetId: 'awake', type: 'page', title: 'Awake', url: 'https://example.test/a', attached: true },
+        { targetId: 'asleep', type: 'page', title: 'Asleep', url: 'https://example.test/b', attached: false },
+      ] };
+    },
+    async status() { return { rendering: [] }; },
+    async send(targetId, method, params, timeoutMs, options) {
+      sent.push({ targetId, method, light: options?.light === true });
+      if (targetId === 'asleep') throw new Error('Runtime.evaluate timed out after 1500ms');
+      return { result: { value: JSON.stringify({ f: true, v: 'visible' }) } };
+    },
+    async events() { throw new Error('a probe must not read events'); },
+  };
+  const listed = await tabs(conn, { focus: true });
+  assert.equal(listed.find(t => t.targetId === 'awake').focused, true);
+  assert.equal(listed.find(t => t.targetId === 'asleep').suspended, true);
+  assert.deepEqual(sent.filter(c => c.targetId === 'asleep'), [{ targetId: 'asleep', method: 'Runtime.evaluate', light: true }]);
+  assert.ok(sent.every(c => c.light));
+});
