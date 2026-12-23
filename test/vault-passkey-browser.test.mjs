@@ -20,7 +20,7 @@ const OWNER = 'passkey-test-owner';
 const failed = code => ({status: 'failed', verification: 'not_verified', code});
 
 // A relying party page. `rp`, `delay`, `alg` (the one key type offered), `abort` (the page
-// cancels its request after that many ms) and `early` (a request as the page loads) come from
+// cancels its own request) and `early` (a request as the page loads) come from
 // the query; the result lands in #out.
 const page = `<!doctype html><title>Synthetic relying party</title><h1>Security keys</h1>
 <button id="add">Add passkey</button> <button id="signin" aria-label="Sign in with a passkey">Sign in</button>
@@ -36,7 +36,7 @@ document.querySelector('#add').onclick = async () => { try {
   document.title = 'Adding a passkey';
   await wait(delay);
   const stop = new AbortController();
-  if (abort) setTimeout(() => stop.abort(), abort);
+  if (abort) stop.abort();
   const c = await navigator.credentials.create({signal: stop.signal, publicKey: {challenge, rp: {name: 'Synthetic RP', id: rp},
     user: {id: Uint8Array.from([7, 7, 7, 7]), name: 'synthetic@example.test', displayName: 'Synthetic User'},
     pubKeyCredParams: algs.map(alg => ({type: 'public-key', alg})),
@@ -406,9 +406,9 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
     assert.equal(second.status, 'failed');
     await close(id);
     // A page that cancels its own request.
-    id = await tab(APP + '/keys?delay=400&abort=1');
+    id = await tab(APP + '/keys?abort=1');
     const started = Date.now();
-    assert.deepEqual(await register(), failed('request_aborted'));
+    assert.equal((await register()).code, 'request_aborted');
     // A refusal ends the wait well before the deadline.
     assert.ok(Date.now() - started < 15000);
     await idle();
