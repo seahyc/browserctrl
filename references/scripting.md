@@ -24,9 +24,10 @@ says why. Errors print one `Error: …` line on stderr.
 
 ### Bounded output and the spill file (exit 7)
 
-No command cuts a result silently. `eval`, `text`, `read`, `table`, `items` and `html` have
-a size limit (defaults: eval/text/read/html 8,000 characters, table 500 rows, items 8 groups
-of 30 items; each takes `--max-text N` or `--max N`). Output over a limit:
+No command cuts a result silently. `eval`, `text`, `read`, `table`, `items`, `html` and `recipe` have
+a size limit (defaults: eval/text/read/html/recipe 8,000 characters, table 500 rows, items 8 groups
+of 30 items; each takes `--max-text N` or `--max N`). A recipe that stops at its own `max_pages`
+cap follows the same rule (exit 7, its notice says the page limit was reached). Output over a limit:
 
 - the whole output is saved to a new file (mode 0600, in `<data>/spill/`, or
   `BROWSERCTRL_SPILL_DIR`); files older than 24 h and files beyond the newest 200 are deleted
@@ -40,7 +41,7 @@ of 30 items; each takes `--max-text N` or `--max N`). Output over a limit:
   the snapshot's refs for read);
 - the exit code is 7, never 0.
 
-`--max-text 0` (eval/text/read/html) or `--max 0` / `--all` (table/items) lifts the limit and
+`--max-text 0` (eval/text/read/html/recipe) or `--max 0` / `--all` (table/items) lifts the limit and
 prints everything with exit 0. `eval --out FILE` still writes the raw result with no limit and
 no redaction and prints only its size. Vault-tainted tabs never reach a spill: `eval` on one is
 refused by the daemon (exit 5).

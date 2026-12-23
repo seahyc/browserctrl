@@ -76,3 +76,11 @@ interpolated, and in a URL it is percent-encoded.
   "output": { "id": "id", "role": "offer_type", "title": "product.title", "at": "latest_price_created" }
 }
 ```
+
+`recipe run` output follows the same no-silent-cut rule as `eval`, `text`, `read`, `html`,
+`table` and `items`: over `--max-text` (8,000 characters by default; 0 prints all) the full fetched
+items are saved to a 0600 file, stdout gets a short marked preview and the path, stderr repeats
+the notice, and the exit code is 7 (valid JSON with `truncated`, `length`, `path`, `preview`,
+`recipe`, `count`, `calls` under `--json`). A recipe that stops at its `max_pages` cap exits 7
+too and says the result is incomplete (its fetched items are saved; `--max-text 0` does not lift
+the page cap). Scripts that parse the whole JSON pass `--max-text 0`.
