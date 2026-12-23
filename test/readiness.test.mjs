@@ -73,3 +73,20 @@ test('invalid options fail before protocol access', async () => {
   await assert.rejects(waitForBackgroundReady(conn, 'tab', { waitUntil: 'networkidle' }), /waitUntil/);
   await assert.rejects(waitForBackgroundReady(conn, 'tab', { selector: 3 }), /selector/);
 });
+
+test('a background tab that stays interactive with a drawn body is ready after the grace, not after the timeout', async () => {
+  const { conn } = fixture(['interactive']);
+  const started = Date.now();
+  const result = await waitForBackgroundReady(conn, 'tab', { timeoutMs: 5000 });
+  const took = Date.now() - started;
+  assert.equal(result.ready, true);
+  assert.equal(result.waited, 'domcontentloaded');
+  assert.ok(took >= 900 && took < 3000, `took ${took}ms`);
+});
+
+test('a tab still loading with no body keeps waiting for complete past the grace', async () => {
+  const { conn } = fixture(['loading', 'interactive', 'interactive', 'complete'], { body: '' });
+  const result = await waitForBackgroundReady(conn, 'tab', { timeoutMs: 5000 });
+  assert.equal(result.ready, true);
+  assert.equal(result.waited, undefined);
+});

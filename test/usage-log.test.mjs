@@ -221,3 +221,20 @@ test('report computes chains, act-then-observe, do stops and hosts', () => {
   assert.ok(text.split('\n').length < 60);
   assert.equal(formatUsageReport(usageReport([])), 'No usage recorded yet.');
 });
+
+test('exit 1 is a no-match answer, not a failure; exit 2 and above are failures', () => {
+  const T = 1_700_000_000;
+  const rows = [
+    { t: T, d: 10, c: 'find', x: 1, s: 'a' }, { t: T + 1, d: 10, c: 'find', x: 1, s: 'a' },
+    { t: T + 2, d: 10, c: 'find', x: 0, s: 'a' }, { t: T + 3, d: 10, c: 'click', x: 3, s: 'a' },
+    { t: T + 4, d: 10, c: 'click', x: 6, s: 'a' }, { t: T + 5, d: 10, c: 'click', x: 0, s: 'a' },
+  ];
+  const r = usageReport(rows);
+  const find = r.commands.find(c => c.c === 'find'), click = r.commands.find(c => c.c === 'click');
+  assert.equal(find.failRate, 0);
+  assert.ok(Math.abs(find.noMatchRate - 2 / 3) < 1e-9);
+  assert.ok(Math.abs(click.failRate - 2 / 3) < 1e-9);
+  assert.equal(click.noMatchRate, 0);
+  const text = formatUsageReport(r);
+  assert.match(text, /fail\s+no-match/);
+});
