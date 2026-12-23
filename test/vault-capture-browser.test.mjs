@@ -20,6 +20,15 @@ const GROUPED = 'gezd gnbv gy3t qojq gezd gnbv gy3t qojq'; // synthetic
 const TOKEN = 'SYNTHETIC_tok3n_0123456789abcdefghijklmnop';
 const SHAPE = {min_length: TOKEN.length, max_length: TOKEN.length, charset: 'base64url', prefix: 'SYNTHETIC_'};
 
+// Synthetic recovery codes, laid out as GitLab's card (a list of spans) and as grouped digits.
+const CODES = Array.from({length: 10}, (_, i) => `fa4e0${i}c0ffee${i}${i}ab`);
+const SPACED = Array.from({length: 8}, (_, i) => `100${i} 200${i}`);
+const CODE_SHAPE = {min_length: 16, max_length: 16, charset: 'hex', prefix: '', min_count: 8, max_count: 16, spaces: false};
+const codesPage = `<!doctype html><title>Recovery codes</title><input type="hidden"><p>Save these codes.</p>
+<div class="codes-to-print" data-codes='${JSON.stringify(CODES)}'><ul>${CODES.map(c => `<li><span data-testid="code-content">${c}</span></li>`).join('')}</ul></div>
+<div id="spaced">${SPACED.map(c => `<div>${c.replace(' ', '&nbsp;')}</div>`).join('')}</div>
+<button>Proceed</button>`;
+
 const tokenPage = q => `<!doctype html><title>Token created</title>
 <p>Copy this token now. It will not be shown again.</p>
 <label for="tok">API token</label><input id="tok" readonly value="${q.get('empty') ? '' : TOKEN}"><button>Copy</button>
@@ -34,6 +43,7 @@ test('protected capture v3 in isolated HTTPS Chromium', {skip: !chromeBinary(), 
     r.setHeader('content-type', 'text/html'); r.setHeader('cache-control', 'no-store');
     const url = new URL(q.url, 'https://fixture.test');
     if (url.pathname === '/setup') return r.end(`<!doctype html><title>Two-factor setup</title><input type="hidden"><code id="key">Key: ${GROUPED.replace(' ', '&nbsp;').replace(' ', '\n')}</code>`);
+    if (url.pathname === '/codes') return r.end(codesPage);
     if (url.pathname === '/done') return r.end('<!doctype html><title>Tokens</title><h1>API tokens</h1><p>1 active token</p>');
     if (url.pathname === '/echo') return r.end(`<!doctype html><title>Tokens</title><p>Last token ${TOKEN}</p>`);
     r.end(tokenPage(url.searchParams));
@@ -119,6 +129,38 @@ test('protected capture v3 in isolated HTTPS Chromium', {skip: !chromeBinary(), 
     assert.deepEqual(await capture({selector: '#key'}, {shape}), {status: 'completed', verification: 'captured', value: GROUPED.replaceAll(' ', '')});
     const text = await ops.evaluate(conn, id, "document.querySelector('#key').textContent");
     assert.equal(text, 'Key: [redacted]');
+    await close(id);
+  });
+
+  await t.test('a list of recovery codes is captured from every match and each code stays redacted', async () => {
+    const id = await tab('/codes');
+    assert.deepEqual(await capture({selector: '.codes-to-print li'}, {shape: CODE_SHAPE}), {status: 'completed', verification: 'captured', value: CODES.join('\n')});
+    const html = await ops.html(conn, id);
+    const page = JSON.stringify(await ops.readPage(conn, id));
+    for (const code of CODES) assert.ok(!html.includes(code) && !page.includes(code));
+    await assert.rejects(conn.send(id, 'Page.captureScreenshot', {}), /tab_tainted/);
+    await close(id);
+  });
+
+  await t.test('one container gives one code per line, spaces inside a code allowed only when approved', async () => {
+    const id = await tab('/codes');
+    const shape = {...CODE_SHAPE, min_length: 8, max_length: 8, charset: 'digits'};
+    assert.deepEqual(await capture({selector: '#spaced'}, {shape}), failed('value_shape_mismatch'));
+    assert.deepEqual(await capture({selector: '#spaced'}, {shape: {...shape, spaces: true}}), {status: 'completed', verification: 'captured', value: SPACED.join('\n')});
+    const text = await ops.evaluate(conn, id, "document.querySelector('#spaced').textContent");
+    assert.ok(!/\d{4}/.test(text), text);
+    await close(id);
+  });
+
+  await t.test('ordinary page text and wrong counts are not a list of codes', async () => {
+    const id = await tab('/codes');
+    assert.deepEqual(await capture({selector: 'body'}, {shape: CODE_SHAPE}), failed('value_shape_mismatch'));
+    assert.deepEqual(await capture({selector: '.codes-to-print li'}, {shape: {...CODE_SHAPE, min_count: 11}}), failed('value_shape_mismatch'));
+    assert.deepEqual(await capture({selector: '.missing li'}, {shape: CODE_SHAPE}), failed('element_not_found'));
+    for (const bad of [{charset: 'printable'}, {min_count: 1}, {max_count: 100}, {min_length: 1}]) {
+      assert.deepEqual(await capture({selector: '.codes-to-print li'}, {shape: {...CODE_SHAPE, ...bad}}), failed('invalid_request'));
+    }
+    assert.equal((await raw.status()).taintedTabs, 0);
     await close(id);
   });
 
