@@ -162,15 +162,18 @@ Allowed: `nav`, `click`, `key`, `type`, `scroll`, `read`, `text`, `items`,
 `find`, `fields`, `html`, `do` (grounding and extraction), and closing the tab.
 Every string the daemon returns while any tab is tainted passes a redactor that
 replaces each filled value, raw, URI-encoded or HTML-entity encoded, with
-`[redacted]`. `fields` shows a password input only as `(filled)`. A value truncated by a page script can still leak in part, so do
-not read near a field you just filled more than you need to.
+`[redacted]`, however a page groups it with spaces or dashes. Page scripts cut long text before
+the daemon sees it, so pieces are masked too: any 12 characters or more in a row of a password,
+code or captured value. Up to 11 characters of a cut value can still show, so do not read near
+a field you just filled more than you need to. `fields` shows a password input only as `(filled)`.
 
 The taint lifts when:
 
 - the tab closes; or
-- the tab completes a cross-document navigation to a page with no frames whose
-  URL, text, attributes, input values and open shadow roots contain no filled
-  password or TOTP (the v1 scan). A displayed username is allowed.
+- the tab completes a cross-document navigation to a page with no frames (those in
+  shadow roots and `<object>` elements count) whose URL, text, attributes, input
+  values and shadow roots, open or closed, contain no filled password or TOTP. A
+  displayed username is allowed.
 
 On lift the daemon resets the tab's navigation history, so Back cannot restore
 the filled form, and wipes the values. Chromium can only reset a tab's whole
