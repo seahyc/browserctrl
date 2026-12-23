@@ -13,27 +13,32 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {connect} from '../lib/daemon.mjs';
 import * as ops from '../lib/ops.mjs';
-import {submitVaultPasskey, validateVaultPasskey, rpIdAllowed, p256Key, createPasskeyGate} from '../lib/vault-passkey.mjs';
+import {submitVaultPasskey, validateVaultPasskey, rpIdAllowed, p256Key, createPasskeyGate, unansweredCode} from '../lib/vault-passkey.mjs';
 import {chromeBinary, startHeadlessBrowser, TEST_PORT} from './helpers.mjs';
 
 const OWNER = 'passkey-test-owner';
 const failed = code => ({status: 'failed', verification: 'not_verified', code});
 
-// A relying party page. `rp` and `delay` come from the query; the result lands in #out.
+// A relying party page. `rp`, `delay`, `alg` (the one key type offered), `abort` (the page
+// cancels its request after that many ms) and `early` (a request as the page loads) come from
+// the query; the result lands in #out.
 const page = `<!doctype html><title>Synthetic relying party</title><h1>Security keys</h1>
 <button id="add">Add passkey</button> <button id="signin" aria-label="Sign in with a passkey">Sign in</button>
 <button id="other">Something else</button><pre id="out"></pre>
 <script>
 const q = new URLSearchParams(location.search), rp = q.get('rp') || location.hostname, delay = Number(q.get('delay') || 0);
+const algs = q.get('alg') ? [Number(q.get('alg'))] : [-7, -257], abort = Number(q.get('abort') || 0);
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
 const show = v => { document.querySelector('#out').textContent = JSON.stringify(v); };
 const challenge = Uint8Array.from({length: 32}, (_, i) => i + 1);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 document.querySelector('#add').onclick = async () => { try {
   await wait(delay);
-  const c = await navigator.credentials.create({publicKey: {challenge, rp: {name: 'Synthetic RP', id: rp},
+  const stop = new AbortController();
+  if (abort) setTimeout(() => stop.abort(), abort);
+  const c = await navigator.credentials.create({signal: stop.signal, publicKey: {challenge, rp: {name: 'Synthetic RP', id: rp},
     user: {id: Uint8Array.from([7, 7, 7, 7]), name: 'synthetic@example.test', displayName: 'Synthetic User'},
-    pubKeyCredParams: [{type: 'public-key', alg: -7}, {type: 'public-key', alg: -257}],
+    pubKeyCredParams: algs.map(alg => ({type: 'public-key', alg})),
     authenticatorSelection: {residentKey: 'required', userVerification: 'required'}}});
   show({ok: true, id: c.id, authData: b64(c.response.getAuthenticatorData()), spki: b64(c.response.getPublicKey())});
 } catch (e) { show({ok: false, error: e.name}); } };
@@ -42,7 +47,33 @@ const get = async signal => { try {
   show({ok: true, id: c.id, authData: b64(c.response.authenticatorData), client: b64(c.response.clientDataJSON), signature: b64(c.response.signature), userHandle: b64(c.response.userHandle)});
 } catch (e) { show({ok: false, error: e.name}); } };
 document.querySelector('#signin').onclick = () => get();
+if (q.get('early')) navigator.credentials.create({publicKey: {challenge, rp: {name: 'Synthetic RP'}, user: {id: Uint8Array.from([9]), name: 'early', displayName: 'Early'}, pubKeyCredParams: [{type: 'public-key', alg: -7}]}}).catch(() => {});
 window.probe = async () => { const a = new AbortController(); setTimeout(() => a.abort(), 700); await get(a.signal); return document.querySelector('#out').textContent; };
+</script>`;
+
+// The passkey page of a self-managed GitLab, reduced to what matters here: it asks for a passkey
+// as soon as it loads, with GitLab's creation options (no rp.id, a 64-byte user handle, three
+// key types, credProps), and after any failure shows "Try again".
+const gitlab = `<!doctype html><title>Add passkey</title><h1>Add passkey</h1><p id="state">waiting</p>
+<button id="retry" hidden>Try again</button><pre id="out"></pre>
+<script>
+const bytes = n => Uint8Array.from({length: n}, (_, i) => i + 1);
+const state = document.querySelector('#state'), retry = document.querySelector('#retry');
+const register = async () => {
+  state.textContent = 'waiting'; retry.hidden = true;
+  try {
+    const c = await navigator.credentials.create({publicKey: {challenge: bytes(32), timeout: 120000, extensions: {credProps: true}, rp: {name: 'GitLab'},
+      user: {name: 'synthetic', id: bytes(64), displayName: 'Synthetic User'}, pubKeyCredParams: [-7, -37, -257].map(alg => ({type: 'public-key', alg})),
+      authenticatorSelection: {userVerification: 'required', residentKey: 'required'}, excludeCredentials: []}});
+    state.textContent = 'success';
+    document.querySelector('#out').textContent = JSON.stringify({ok: true, id: c.id, rk: c.getClientExtensionResults().credProps});
+  } catch (e) {
+    state.textContent = 'Failed to connect to your device. Try again.'; retry.hidden = false;
+    document.querySelector('#out').textContent = JSON.stringify({ok: false, error: e.name});
+  }
+};
+retry.onclick = register;
+register();
 </script>`;
 
 test('request validation and the rpId rule', () => {
@@ -66,6 +97,29 @@ test('request validation and the rpId rule', () => {
   assert.equal(p256Key(p384), false);
   assert.throws(() => validateVaultPasskey({...base(), passkey: {action: 'assert', rp_id: 'app.fixture.test', credential: {...credential, private_key: p384}}}), /invalid_passkey/);
   assert.throws(() => validateVaultPasskey({...base(), passkey: {action: 'assert', rp_id: 'app.fixture.test', credential: {...credential, sign_count: -1}}}), /invalid_passkey/);
+});
+
+test('an unanswered ceremony gets a fixed code, whatever the page claims', () => {
+  const rows = (...r) => JSON.stringify(r), refused = (name, message = '', kind = 'create') => ({kind, state: 'refused', name, message});
+  assert.equal(unansweredCode(rows(), false), 'passkey_not_requested');
+  assert.equal(unansweredCode(rows({kind: 'get', state: 'refused', name: 'NotAllowedError'}), false), 'passkey_not_requested');
+  assert.equal(unansweredCode(rows({kind: 'create', state: 'pending'}), false), 'request_unanswered');
+  assert.equal(unansweredCode(rows(refused('NotAllowedError', 'The operation is not allowed at this time because the page does not have focus.')), false), 'tab_not_focused');
+  assert.equal(unansweredCode(rows(refused('NotAllowedError', 'A request is already pending.')), false), 'request_pending');
+  assert.equal(unansweredCode(rows(refused('OperationError', 'A request is already pending.')), false), 'request_pending');
+  assert.equal(unansweredCode(rows(refused('NotAllowedError', 'The operation either timed out or was not allowed.')), false), 'request_refused');
+  assert.equal(unansweredCode(rows(refused('SecurityError')), false), 'rp_refused');
+  assert.equal(unansweredCode(rows(refused('AbortError', '', 'get')), true), 'request_aborted');
+  assert.equal(unansweredCode(rows(refused('NotSupportedError')), false), 'request_refused');
+  // The last request of the ceremony's kind decides.
+  assert.equal(unansweredCode(rows(refused('SecurityError'), {kind: 'get', state: 'pending'}, refused('AbortError')), false), 'request_aborted');
+  // The note is the page's to forge: it can pick a code, never a result.
+  for (const forged of [rows(refused('constructor')), rows(refused('__proto__')), rows({kind: 'create', state: 'refused', name: {}, message: {}}), rows(refused(['NotAllowedError'], ['does not have focus']))])
+    assert.equal(unansweredCode(forged, false), 'request_refused', forged);
+  assert.equal(unansweredCode(rows({kind: 'create', state: 'answered'}), false), 'passkey_failed');
+  assert.equal(unansweredCode(rows({kind: 'create', state: 'completed', status: 'completed'}), false), 'passkey_failed');
+  for (const junk of [undefined, null, 7, true, '', 'x', '{}', '"create"', '[null,1,"a",[]]', rows(refused('NotAllowedError', 'x'.repeat(9000)))])
+    assert.equal(unansweredCode(junk, false), 'passkey_not_requested', String(junk).slice(0, 30));
 });
 
 // The gate against a scripted browser: what it does when the tab is hidden, and that a failed
@@ -107,7 +161,7 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'), '-subj', '/CN=localhost',
     '-addext', 'subjectAltName=DNS:localhost,DNS:app.fixture.localhost,DNS:other.localhost', '-days', '1'], {stdio: 'ignore'});
   const server = https.createServer({key: fs.readFileSync(path.join(dir, 'key.pem')), cert: fs.readFileSync(path.join(dir, 'cert.pem'))}, (q, r) => {
-    r.setHeader('content-type', 'text/html'); r.setHeader('cache-control', 'no-store'); r.end(page);
+    r.setHeader('content-type', 'text/html'); r.setHeader('cache-control', 'no-store'); r.end(q.url.startsWith('/-/profile/passkeys/new') ? gitlab : page);
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   process.env.BROWSERCTRL_CAPTURE = '0';
@@ -244,7 +298,7 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
     // A page asking for another rpId gets no signature from this credential.
     const parent = await tab(APP + '/signin?rp=fixture.localhost');
     await close(id);
-    assert.deepEqual(await passkey({action: 'assert', rp_id: RP, trigger: {selector: '#signin'}, credential}, {seconds: 3}), failed('passkey_not_requested'));
+    assert.deepEqual(await passkey({action: 'assert', rp_id: RP, trigger: {selector: '#signin'}, credential}, {seconds: 8}), failed('request_refused'));
     const refused = await out(parent);
     assert.ok(!refused?.ok && !refused?.signature);
     await close(parent);
@@ -254,5 +308,101 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
     assert.deepEqual(await passkey({action: 'assert', rp_id: RP, trigger: {selector: '#signin'}, credential}, {origin: at('other.localhost')}), failed('invalid_request'));
     await idle();
     await close(other);
+  });
+
+  // Opens behind the selected tab, as `browserctrl open` leaves a tab in a real browser.
+  const behind = async url => {
+    const {targetId} = await raw.browser('Target.createTarget', {url, background: true});
+    await until(targetId, "document.readyState==='complete'", true);
+    return targetId;
+  };
+  const rendering = async id => (await raw.status()).rendering.includes(id);
+
+  await t.test('a background tab that browserctrl keeps rendering is still selected first', async () => {
+    // First real use: the page of a tab kept rendering (wake) calls itself visible and focused
+    // while another tab is the one showing, and Chrome refuses a passkey request there.
+    const front = await tab(APP + '/keys');
+    const id = await behind(APP + '/-/profile/passkeys/new');
+    await until(id, "document.querySelector('#state').textContent", 'Failed to connect to your device. Try again.');
+    assert.deepEqual(await out(id), {ok: false, error: 'NotAllowedError'});
+    await close(front);
+    const other = await tab(at('other.localhost') + '/keys');
+    await conn.render(id, {});
+    assert.equal(await ops.evaluate(conn, id, 'document.visibilityState + ":" + document.hasFocus()'), 'visible:true');
+    const result = await passkey({action: 'register', rp_id: RP, trigger: {name: 'Try again'}});
+    assert.equal(result.status, 'completed', JSON.stringify(result));
+    // GitLab's options: no rp.id (the page's host), a 64-byte user handle, a discoverable P-256 key.
+    assert.equal(result.credential.rp_id, RP);
+    assert.equal(Buffer.from(result.credential.user_handle, 'base64url').length, 64);
+    assert.equal(result.credential.discoverable, true);
+    const site = await shown(id);
+    assert.equal(site.ok, true);
+    assert.equal(site.id, result.credential.credential_id);
+    assert.equal(site.rk?.rk, true);
+    assert.equal(await ops.evaluate(conn, id, "document.querySelector('#state').textContent"), 'success');
+    // The tab is still kept rendering (behind another tab its page stays visible to itself),
+    // and the page's own functions are its own again.
+    assert.equal(await rendering(id), true);
+    const cover = await raw.browser('Target.createTarget', {url: 'about:blank'});
+    await new Promise(r => setTimeout(r, 300));
+    assert.equal(await ops.evaluate(conn, id, 'document.visibilityState'), 'visible');
+    await close(cover.targetId);
+    assert.equal(await ops.evaluate(conn, id, "String(navigator.credentials.create).includes('[native code]') && !Object.getOwnPropertyNames(window).some(n => n.startsWith('__browserctrl_'))"), true);
+    await idle();
+    await close(other); await close(id);
+  });
+
+  await t.test('a page that asks as it loads is answered when it is reloaded during the call', async () => {
+    const front = await tab(APP + '/keys');
+    const id = await behind(APP + '/-/profile/passkeys/new');
+    await until(id, "document.querySelector('#retry').hidden", false);
+    await close(front);
+    const pending = passkey({action: 'register', rp_id: RP});
+    for (let i = 0; i < 60 && !(await raw.status()).taintedTabs; i++) await new Promise(r => setTimeout(r, 25));
+    await new Promise(r => setTimeout(r, 600));
+    await ops.reload(conn, id);
+    const result = await pending;
+    assert.equal(result.status, 'completed', JSON.stringify(result));
+    assert.equal((await shown(id)).id, result.credential.credential_id);
+    await idle();
+    await close(id);
+  });
+
+  await t.test('each cause of an unanswered ceremony has its own code', async () => {
+    const register = (trigger = {selector: '#add'}, opts = {}) => passkey({action: 'register', rp_id: RP, trigger}, {seconds: 20, ...opts});
+    // The page never asks.
+    let id = await tab(APP + '/keys');
+    assert.deepEqual(await register({selector: '#other'}, {seconds: 2}), failed('passkey_not_requested'));
+    await close(id);
+    // The tab stops being the one showing before the page asks.
+    id = await tab(APP + '/keys?delay=1500');
+    const hidden = register();
+    for (let i = 0; i < 60 && !(await raw.status()).taintedTabs; i++) await new Promise(r => setTimeout(r, 25));
+    const cover = await raw.browser('Target.createTarget', {url: 'about:blank'});
+    assert.deepEqual(await hidden, failed('tab_not_focused'));
+    assert.equal((await out(id)).error, 'NotAllowedError');
+    await close(cover.targetId); await close(id);
+    // A relying party ID the origin may not use: the browser refuses before any authenticator.
+    id = await tab(APP + '/keys?rp=elsewhere.test');
+    assert.deepEqual(await register(), failed('rp_refused'));
+    assert.equal((await out(id)).error, 'SecurityError');
+    await close(id);
+    // A page that wants a key type the authenticator does not make: the browser's general refusal.
+    id = await tab(APP + '/keys?alg=-999');
+    assert.deepEqual(await register(), failed('request_refused'));
+    assert.equal((await out(id)).error, 'NotAllowedError');
+    await close(id);
+    // A request the page made before the call is still open, so the browser refuses a second one.
+    id = await tab(APP + '/keys?early=1');
+    assert.deepEqual(await register(), failed('request_pending'));
+    await close(id);
+    // A page that cancels its own request.
+    id = await tab(APP + '/keys?delay=400&abort=1');
+    const started = Date.now();
+    assert.deepEqual(await register(), failed('request_aborted'));
+    // A refusal ends the wait well before the deadline.
+    assert.ok(Date.now() - started < 15000);
+    await idle();
+    await close(id);
   });
 });
