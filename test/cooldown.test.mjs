@@ -115,6 +115,17 @@ t('open on a challenge page records the cool-down and says not to retry', async 
   assert.equal(cooldown.active(fixture.url).kind, 'verification-page');
 });
 
+t('open on a step of signing in warns of nothing and starts no cool-down', async () => {
+  reset();
+  const r = await cli('open', `${fixture.url}v3/signin/challenge/pk`);
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /challenge:|cool-down/i);
+  assert.equal(JSON.parse(r.stdout).challenge, undefined);
+  assert.equal(cooldown.active(fixture.url), null);
+  // The test below relies on the cool-down of the one above.
+  cooldown.record(fixture.url, { kind: 'verification-page' });
+});
+
 t('during the cool-down, open, nav, do with nav and recipe run refuse the site; others and --force pass', async () => {
   assert.ok(cooldown.active(fixture.url), 'set by the previous test');
   const refused = /127\.0\.0\.1 is cooling down after a verification-page .*--force/s;
