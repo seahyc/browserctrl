@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from '../lib/daemon.mjs';
 import * as ops from '../lib/ops.mjs';
-import { detect, solve } from '../lib/captcha.mjs';
+import { detect, solve, notice } from '../lib/captcha.mjs';
 import { startFixtureServer, startHeadlessBrowser, chromeBinary, TEST_PORT, clearAfterFocus, scaled, describeLoad } from './helpers.mjs';
 
 process.env.BROWSERCTRL_NOTIFY = '0';
@@ -56,4 +56,43 @@ t('an invisible captcha frame (as Stripe embeds) is not a challenge', async () =
   await ops.waitForReady(conn, id, { waitUntil: 'load' });
   assert.equal(await detect(conn, id), null);
   await ops.closeTab(conn, id);
+});
+
+// Serve the page's body at a path of the fixture site, without the site having to know it.
+const at = async (path, body) => {
+  const id = await open('fixtures/invisible-captcha.html');
+  await ops.evaluate(conn, id, `history.replaceState(null, '', ${JSON.stringify(path)}); document.body.innerHTML = ${JSON.stringify(body)}`);
+  return id;
+};
+const PASSKEY = "<h1>Verifying it's you</h1><p>Complete sign-in using your passkey</p><button>Try another way</button>";
+const RECAPTCHA = '<iframe src="about:blank#recaptcha/api2/anchor" width="304" height="78"></iframe>';
+
+t('the steps of signing in to an account are not a challenge', async () => {
+  for (const [path, body] of [
+    ['/v3/signin/challenge/pk', PASSKEY],
+    ['/v3/signin/challenge/selection', '<h1>Verifying it\'s you</h1><p>Choose how you want to sign in</p>'],
+    ['/v3/signin/challenge/pwd', '<input type="password"><img id="captchaimg" style="display:none">'],
+    ['/checkpoint/challenge/AbC1', '<p>Enter the code we sent you</p><input autocomplete="one-time-code">'],
+  ]) {
+    const id = await at(path, body);
+    assert.equal(await detect(conn, id), null, path);
+    assert.equal(await notice(conn, id, 'tab'), null, path);
+    await ops.closeTab(conn, id);
+  }
+});
+
+t('a bot check is still found, on a sign-in address too', async () => {
+  for (const [path, body, kind] of [
+    ['/sorry/index', `<p>Our systems have detected unusual traffic</p>${RECAPTCHA}`, 'framed-challenge'],
+    ['/v3/signin/challenge/recaptcha', '<p>Confirm it is you</p>', 'verification-page'],
+    ['/v3/signin/challenge/pk', PASSKEY + RECAPTCHA, 'framed-challenge'],
+    ['/v3/signin/challenge/pwd', '<input type="password"><img id="captchaimg" width="200" height="70">', 'verification-page'],
+    ['/login/challenge/totp', '<p>Verify you are human</p>', 'unknown-challenge'],
+    ['/challenge', '<p>One moment</p>', 'verification-page'],
+    ['/verify/human', '<input type="password">', 'verification-page'],
+  ]) {
+    const id = await at(path, body);
+    assert.equal((await detect(conn, id))?.kind, kind, path);
+    await ops.closeTab(conn, id);
+  }
 });

@@ -48,6 +48,10 @@ and checks again (`solvedBy: "reload"`), since such checks often pass on a fresh
 is still there after it is reported as before. A navigation that finds the tab's renderer
 stuck recovers it onto the new address, and one whose site never answers says so clearly.
 
+A step of signing in is not a challenge, though many sites put one under `…/challenge/…`: a
+password, passkey, two-step code or "choose how to verify it's you" page (Google's
+`/v3/signin/challenge/pk`) gives no warning and starts no cool-down. One that shows a captcha does.
+
 Avoid triggering them. A challenge means the site is watching this browser, and
 every reload or retry into it makes the next check harder:
 
