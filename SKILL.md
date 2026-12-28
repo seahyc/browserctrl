@@ -204,7 +204,9 @@ the `element` string from `--fields --json` ([frame paths](references/vault-fill
 
 ## Vault credentials
 
-For a username, password or authenticator code, use agent-vault's approved credential-use flow.
+For a username, password or authenticator code, use agent-vault's approved credential-use flow;
+do not ask the user to log in or read out a code first. `vault-signin SITE` lists what is already
+registered (agent-vault skill, "TOTP through agent-vault").
 Never fetch values into agent context or enter them through `fill`, `type`, `do` or JavaScript.
 Read [protected field fill](references/vault-fill.md) first: the owner approves an item for a set
 of websites, and each call fills one field in a tab and element you choose, so a multi-step login
