@@ -1791,7 +1791,7 @@ const main = async () => {
           return out(found.map(f => [`${f.targetId}  ${f.url}`, ...f.fields.map(e =>
             `  ${e.kind.padEnd(9)} ${(e.name || '-').padEnd(28)} ${e.selector}${e.maxLength ? ` (max ${e.maxLength})` : ''}${e.disabled ? ' (disabled)' : ''}${e.filled ? ' (filled)' : ''}`)].join('\n')).join('\n'));
         }
-        if (!spec) throw new Error('Usage: browserctrl frame <tab> --match <url substring> | --target <id> [--list|--fields] [--eval <expression>] [--selector <css> --fill <text>|--click] [--text]');
+        if (!spec) throw new Error('Usage: browserctrl frame <tab> --match <url substring> | --target <id> [--list|--fields] [--eval <expression>] [--selector <css> --fill <text>|--fill-file <path>|--click] [--text]');
         const frameSend = (method, params = {}, ms = timeoutMs, opts = {}) =>
           conn.send(targetId, method, params, ms, { ...opts, frame: spec });
         const evalInFrame = async (expression, opts) => {
@@ -1816,16 +1816,24 @@ const main = async () => {
           await frameSend('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
           await frameSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
         };
-        if (flags.fill !== undefined) {
-          if (typeof flags.fill !== 'string') throw new Error('--fill needs a value.');
+        // --fill-file: the value comes from a file, so a secret (a card number) is never on a command line.
+        let value = flags.fill;
+        if (flags['fill-file'] !== undefined) {
+          if (value !== undefined) throw new Error('Give --fill or --fill-file, not both.');
+          if (typeof flags['fill-file'] !== 'string') throw new Error('--fill-file needs a path.');
+          value = fs.readFileSync(flags['fill-file'], 'utf8').replace(/\r?\n$/, '');
+          if (!value || /[\r\n]/.test(value)) throw new Error('--fill-file needs a file holding exactly one non-empty line.');
+        }
+        if (value !== undefined) {
+          if (typeof value !== 'string') throw new Error('--fill needs a value.');
           const selector = flags.selector || positional[2];
           if (!selector) throw new Error('--fill needs --selector <css>.');
           const p = await point(selector);
           if (p.tag === 'SELECT' || p.tag === 'INPUT' && /^(checkbox|radio|file)$/i.test(p.type)) throw new Error(`${p.tag} ${p.type || ''} is not a text field; use --eval.`);
           await press(p);
           await evalInFrame(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return false;e.focus();if(e.select)e.select();else if(e.setSelectionRange)e.setSelectionRange(0,(e.value||'').length);return true;})()`);
-          await frameSend('Input.insertText', { text: flags.fill });
-          return out({ frame: spec, selector, filled: true, valueLength: flags.fill.length });
+          await frameSend('Input.insertText', { text: value });
+          return out({ frame: spec, selector, filled: true, valueLength: value.length });
         }
         if (flags.click) {
           const selector = flags.selector || positional[2];
