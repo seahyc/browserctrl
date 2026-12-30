@@ -51,7 +51,8 @@ concurrent clients wait for that connection, including its approval dialog.
 Lock acquisition uses macOS `/usr/bin/lockf`, `/usr/bin/flock` on Linux, and a named mutex on
 Windows. The small `.lock` file remains on disk; its existence does not mean a daemon is alive.
 The daemon socket (a named pipe on Windows) and claims sit in the private runtime folder
-(`browserctrl where`).
+(`browserctrl where`). With `BROWSERCTRL_DAEMON_KEY_FILE` set, a connection must also show the
+key in that file before the daemon reads anything else from it (`lib/daemon-key.mjs`).
 Tab attachments and domain initialization are shared across clients. Tab claims
 still govern which agent may act; sharing a connection does not share ownership.
 
