@@ -1,4 +1,4 @@
-// Elements clipped away off-screen by a transformed off-canvas drawer (employers.glints.sg at
+// Elements clipped away off-screen by a transformed off-canvas drawer (seen on a real site at
 // 600px, Dec 2026) must not be listed or picked by name; scroll-revealable elements (below the
 // fold, inside scroll panes, horizontally scrollable tracks) stay listed and clickable.
 import { test, before, after } from 'node:test';

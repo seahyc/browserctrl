@@ -77,7 +77,8 @@ personal data and are not committed.
 
 ## Tasks
 
-`tasks.json` holds goals and answer shapes; `fixtures.json` the fixed item and chat.
+`tasks.json` holds goals and answer shapes; `fixtures.json` the fixed item, chat, order and repositories.
+The values committed here are examples: put your own in before running those tasks.
 The one write task never checks out: it adds one fixed item to the cart, and
 `finish` deletes it. Chat tasks only read, so nothing is ever sent to another
 person.

@@ -5,7 +5,7 @@
 //   node bench/overhaul-replay.mjs [--before <bin/browserctrl.mjs>] [--after <bin/browserctrl.mjs>] [--json]
 //
 // Without --before only the given (or this checkout's) CLI runs. The Jev key is placed only
-// in ~/.config/jev/jev.env (the jev CLI's folder), as on the ThinkPad and Mac in Dec 2026, and
+// in ~/.config/jev/jev.env (the jev CLI's folder), as on the machines it was measured on in Dec 2026, and
 // BROWSERCTRL_JEV_ENDPOINT points at a local stand-in for Jev, so no real key or network is used.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -119,7 +119,7 @@ function runner(bin, env) {
 const spillPath = text => (text.match(/saved to (.+?) \(mode 0600\)/) || [])[1];
 const readSpill = p => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
 const TASKS = [
-  { id: 'open-id-slow', from: 'open <url> --id on a page whose load never fires (136 slow opens on the ThinkPad)',
+  { id: 'open-id-slow', from: 'open <url> --id on a page whose load never fires (136 slow opens on Linux)',
     setup: null, async run(r) { const r1 = await r.run(['open', `${BASE}/slow`, '--id']); await r.run(['close', r1.stdout.trim()], { measure: false });
       return { ok: r1.code === 0 && /^[0-9A-F]{8}$/.test(r1.stdout.trim()) }; } },
   { id: 'open-read-slow', from: 'open a slow-loading page, then read it (open without --id waited for load)',
@@ -131,7 +131,7 @@ const TASKS = [
   { id: 'do-expectation', from: 'do plan with => "Saved": without the key it ran and skipped the check',
     setup: 'fast', async run(r, tab) { const c = await r.run(['do', tab, 'click "Save changes" => "Saved"']);
       const unchecked = /not checked|No TypeSafe key/.test(c.stderr + c.stdout); return { ok: c.code === 0 && !unchecked, detail: unchecked ? 'expectation unchecked' : '' }; } },
-  { id: 'text-big-page', from: 'text <tab> with no --max-text on a long page (398 calls, mean 18 KB on the ThinkPad)',
+  { id: 'text-big-page', from: 'text <tab> with no --max-text on a long page (398 calls, mean 18 KB on Linux)',
     setup: 'bigtext', async run(r, tab) { const c = await r.run(['text', tab]); const p = spillPath(c.stdout);
       const whole = c.code === 0 && c.stdout.includes('Line 420') && c.stdout.length > 10000;
       const spilled = c.code === 7 && p && c.stdout.length < 1500 && readSpill(p).includes('Line 420') && /exit 7/.test(c.stderr);
@@ -140,9 +140,9 @@ const TASKS = [
     setup: 'fast', async run(r, tab) { const c = await r.run(['find', tab, 'Turn on saved logins for glimmer-local']);
       const u = await r.run(['usage', '--days', '1', '--json'], { measure: false }); let cmd = null; try { cmd = JSON.parse(u.stdout).commands.find(x => x.c === 'find'); } catch {}
       return { ok: c.code === 1 && cmd && cmd.failRate === 0 && cmd.noMatchRate > 0, detail: cmd ? `fail ${Math.round(cmd.failRate * 100)}%` : 'no report' }; } },
-  { id: 'help-one-command', from: '<cmd> --help printed the 20 KB manual (157 times on the ThinkPad, 42 on the Mac)',
+  { id: 'help-one-command', from: '<cmd> --help printed the 20 KB manual (157 times on Linux, 42 on macOS)',
     setup: null, async run(r) { const c = await r.run(['click', '--help']); return { ok: c.code === 0 && /browserctrl click <tab>/.test(c.stdout) }; } },
-  { id: 'eval-big-result', from: 'eval dumping a large JSON result (eval mean 10.1 KB on the ThinkPad, unbounded)',
+  { id: 'eval-big-result', from: 'eval dumping a large JSON result (eval mean 10.1 KB on Linux, unbounded)',
     setup: 'bigtext', async run(r, tab) { const c = await r.run(['eval', tab, 'JSON.stringify(Array.from({length: 800}, (_, i) => ({ row: i, label: "marketplace listing " + i })))']);
       let whole = false; try { whole = c.code === 0 && JSON.parse(c.stdout).length === 800; } catch {}
       const p = spillPath(c.stdout); let spilled = false; try { spilled = c.code === 7 && c.stdout.length < 1500 && JSON.parse(readSpill(p)).length === 800 && /exit 7/.test(c.stderr); } catch {}
@@ -165,9 +165,9 @@ const TASKS = [
       const whole = c.code === 0 && c.stdout.includes('Line 420') && c.stdout.length > 20000;
       const spilled = c.code === 7 && p && readSpill(p).includes('Line 420') && /exit 7/.test(c.stderr);
       return { ok: whole || spilled, detail: whole || spilled ? '' : `code ${c.code} bytes ${c.stdout.length}` }; } },
-  { id: 'nav-slow', from: 'nav to a page whose load never fires (33 slow navs on the ThinkPad)',
+  { id: 'nav-slow', from: 'nav to a page whose load never fires (33 slow navs on Linux)',
     setup: 'fast', async run(r, tab) { const c = await r.run(['nav', tab, `${BASE}/slow`]); return { ok: c.code === 0 && /\/slow/.test(c.stdout), detail: c.code === 0 ? '' : c.stderr.slice(0, 60) }; } },
-  { id: 'recipe-big-json', from: 'recipe --json output over 8 KB (recipe mean 22.8 KB on the ThinkPad)',
+  { id: 'recipe-big-json', from: 'recipe --json output over 8 KB (recipe mean 22.8 KB on Linux)',
     setup: null, async run(r) { const c = await r.run(['recipe', 'run', '127.0.0.1/big', '--json']);
       let whole = false; try { whole = c.code === 0 && JSON.parse(c.stdout).length === 120; } catch {}
       let spilled = false; try { const m = JSON.parse(c.stdout); spilled = c.code === 7 && m.truncated === true && m.count === 120 && JSON.parse(readSpill(m.path)).length === 120; } catch {}

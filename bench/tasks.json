@@ -58,24 +58,24 @@
   {
     "id": "github-prs",
     "kind": "messy",
-    "start_url": "https://github.com/ModelMonkeys/modelmonkey/pulls",
-    "goal": "Using the GitHub web UI for ModelMonkeys/modelmonkey, list every pull request merged between 2025-12-01 and 2025-12-31 inclusive, in UTC.",
+    "start_url": "https://github.com/FIXTURE:github_repo/pulls",
+    "goal": "Using the GitHub web UI for FIXTURE:github_repo, list every pull request merged between 2025-12-01 and 2025-12-31 inclusive, in UTC.",
     "answer": "{\"prs\": [{\"number\": number, \"title\": str, \"merged_date\": \"YYYY-MM-DD\"}]}",
     "jev_allow_controls": []
   },
   {
     "id": "gitlab-mrs",
     "kind": "messy",
-    "start_url": "https://gitlab.glints.com/glints/glints-dashboard/-/merge_requests",
-    "goal": "Using the GitLab web UI for glints/glints-dashboard, list every merge request that was closed without being merged (not the merged ones). Report each one's IID, title and author username. Then open the one with the highest IID and report its source branch.",
+    "start_url": "https://FIXTURE:gitlab_host/FIXTURE:gitlab_project/-/merge_requests",
+    "goal": "Using the GitLab web UI for FIXTURE:gitlab_project, list every merge request that was closed without being merged (not the merged ones). Report each one's IID, title and author username. Then open the one with the highest IID and report its source branch.",
     "answer": "{\"mrs\": [{\"iid\": number, \"title\": str, \"author\": str}], \"highest_iid_source_branch\": str}",
     "jev_allow_controls": []
   },
   {
     "id": "gitlab-author",
     "kind": "messy",
-    "start_url": "https://gitlab.glints.com/glints/glints-dashboard/-/merge_requests",
-    "goal": "Using the GitLab web UI for glints/glints-dashboard, list every merged merge request authored by yjwong (Yong Jie): IID and title. They span several pages.",
+    "start_url": "https://FIXTURE:gitlab_host/FIXTURE:gitlab_project/-/merge_requests",
+    "goal": "Using the GitLab web UI for FIXTURE:gitlab_project, list every merged merge request authored by FIXTURE:gitlab_author: IID and title. They span several pages.",
     "answer": "{\"mrs\": [{\"iid\": number, \"title\": str}]}",
     "jev_allow_controls": []
   },
@@ -106,16 +106,16 @@
   {
     "id": "gitlab-closed-branches",
     "kind": "hard",
-    "start_url": "https://gitlab.glints.com/glints/glints-dashboard/-/merge_requests",
-    "goal": "Using the GitLab web UI for glints/glints-dashboard, list every merge request that was closed without being merged. For each one, open it and report its IID, author username, source branch and target branch.",
+    "start_url": "https://FIXTURE:gitlab_host/FIXTURE:gitlab_project/-/merge_requests",
+    "goal": "Using the GitLab web UI for FIXTURE:gitlab_project, list every merge request that was closed without being merged. For each one, open it and report its IID, author username, source branch and target branch.",
     "answer": "{\"mrs\": [{\"iid\": number, \"author\": str, \"source_branch\": str, \"target_branch\": str}]}",
     "jev_allow_controls": []
   },
   {
     "id": "gitlab-author-commits",
     "kind": "hard",
-    "start_url": "https://gitlab.glints.com/glints/glints-dashboard/-/merge_requests",
-    "goal": "Using the GitLab web UI for glints/glints-dashboard, filter the merged merge requests to author yjwong. For the 5 with the highest IIDs, open each and report its IID, title and number of commits.",
+    "start_url": "https://FIXTURE:gitlab_host/FIXTURE:gitlab_project/-/merge_requests",
+    "goal": "Using the GitLab web UI for FIXTURE:gitlab_project, filter the merged merge requests to author FIXTURE:gitlab_author. For the 5 with the highest IIDs, open each and report its IID, title and number of commits.",
     "answer": "{\"mrs\": [{\"iid\": number, \"title\": str, \"commits\": number}] (5, highest IID first)}",
     "jev_allow_controls": []
   },

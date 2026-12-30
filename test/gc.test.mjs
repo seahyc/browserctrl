@@ -13,10 +13,10 @@ const closedIds = r => r.close.map(t => t.id).sort();
 
 test('keep rules, claims, focus, marks and aliases protect tabs whatever their age', () => {
   const tabs = [
-    tab('LARK', 'https://glints.sg.larksuite.com/next/messenger/'),
-    tab('GRAF', 'https://grafana.glintsintern.com/d/abc'),
-    tab('KIBA', 'https://kibana.glintsintern.com/app/discover'),
-    tab('META', 'https://metabase.glintsintern.com/'),
+    tab('LARK', 'https://example.sg.larksuite.com/next/messenger/'),
+    tab('GRAF', 'https://grafana.intern.example.com/d/abc'),
+    tab('KIBA', 'https://kibana.intern.example.com/app/discover'),
+    tab('META', 'https://metabase.intern.example.com/'),
     tab('GEMI', 'https://gemini.google.com/app'),
     tab('CLAI', 'https://a.example/x', { claimed: true }),
     tab('FOCU', 'https://b.example/x', { focused: true }),
@@ -59,8 +59,8 @@ test('duplicates close down to the most recently used one; sign-in pages match a
     tab('IL03', 'https://iam.intralinks.com/idp/login/?applicationid=1&r=c'),
     tab('DOC1', 'https://docs.example/page#one'),
     tab('DOC2', 'https://docs.example/page#two'),
-    tab('LRK1', 'https://glints.sg.larksuite.com/next/messenger/'),
-    tab('LRK2', 'https://glints.sg.larksuite.com/next/messenger/'),
+    tab('LRK1', 'https://example.sg.larksuite.com/next/messenger/'),
+    tab('LRK2', 'https://example.sg.larksuite.com/next/messenger/'),
   ];
   const touched = t => ({ owner: 'a', session: null, openedAt: NOW - t, lastTouched: NOW - t });
   const ledger = new Map([[tabs[0].targetId, touched(50 * M)], [tabs[1].targetId, touched(10 * M)], [tabs[2].targetId, touched(30 * M)]]);

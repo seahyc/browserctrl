@@ -12,7 +12,7 @@ Use the `browserctrl` CLI on PATH. `browserctrl help` is a short overview; `brow
 - **Every shell call starts fresh.** Put the browser and your identity on each command line,
   or export them in the same call that uses them:
   `BROWSERCTRL_BROWSER=<your browser> BROWSERCTRL_AGENT_ID=<task-name> browserctrl tabs`, where
-  your browser is the one signed in to the site you need (e.g. `dia` on YC's Mac, `chrome` elsewhere).
+  your browser is the one signed in to the site you need (e.g. `dia` or `chrome`).
   There is no default browser. `browserctrl browsers` lists what is debuggable.
 - Keep one `BROWSERCTRL_AGENT_ID` for the whole task.
 - macOS Dia supports dormant tabs (see dia-native.md).

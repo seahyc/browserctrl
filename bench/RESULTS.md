@@ -50,14 +50,14 @@ with `do`. Medians of passing runs; tool calls are the agent's.
 | Lazada: search, sort, LG brand filter, 3 stores | 166 s, 17 calls (2/3) | 112 s, 9 calls | 2/3 | −33% |
 | Carousell: price cap, sort, skip ads, 3 sellers | 158 s, 28 calls | 107 s, 7 calls | 3/3 | −32% |
 | GitLab: 12 closed MRs, author and branches | 99 s, 7 calls | 160 s, 10 calls | 3/3 | +62% |
-| GitLab: yjwong's top 5 merged MRs, commits | 59 s, 6 calls | 164 s, 16 calls | 3/3 | +178% |
+| GitLab: one author's top 5 merged MRs, commits | 59 s, 6 calls | 164 s, 16 calls | 3/3 | +178% |
 
 34 of 36 runs passed. The two failures are run 43's Lazada runs: both arms on Lazada at once
 drew a challenge, and the cool-down then blocked the store pages.
 
 **Verdict:** `do` + `visit` wins the four tasks on marketplaces, Stripe and CNA (−32% to
 −67%, with a third to a quarter of the tool calls) and loses both GitLab tasks. On GitLab
-the A agents type the filter into the URL (`?state=closed`, `author_username=yjwong`) and
+the A agents type the filter into the URL (`?state=closed`, `author_username=<author>`) and
 open MR pages directly; D agents, told to plan with `do`, drive GitLab's token filter box,
 which costs retries. The skill already ranks "a URL that carries the filter" above `do`,
 but the D prompt overrides it. In run 43, with the settle fixes below, D's `do` calls took
@@ -100,7 +100,7 @@ All 36 runs passed. **Verdict under the pre-registered rule:** `do` wins four ta
 including GitHub, a round-3 tie, and ties GitLab closed MRs. It loses GitLab-author:
 in all three D runs `do` could not drive GitLab's author filter (a token search box), so
 the agent read all 147 merged MRs over 8 pages. Two A runs put
-`author_username=yjwong` in the URL and paged 3 pages instead.
+`author_username=<author>` in the URL and paged 3 pages instead.
 
 Defects seen in passing D runs, to fix before the next round:
 
