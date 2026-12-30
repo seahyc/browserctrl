@@ -175,6 +175,8 @@ browserctrl frame "$t" --target <id> --selector 'button[type=submit]' --click
 browserctrl frame "$t" --target <id> --eval 'document.title'
 ```
 
+For a secret you must not see (a card number), `--fill-file <path>` types the file's one line, so it is
+never on a command line; don't `read`, `shot` or `--text` that frame until the form is submitted.
 `--fill` and `--click` send real CDP input events in the iframe's own viewport; `--text` reads
 its text. The fill result reports `valueLength`, not the value. For a vault fill in a frame, pass
 the `element` string from `--fields --json` ([frame paths](references/vault-fill.md#fields-inside-a-frame)).

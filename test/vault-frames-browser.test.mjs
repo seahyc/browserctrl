@@ -175,6 +175,21 @@ test('protected fill and capture inside cross-origin iframes', {skip: !chromeBin
     });
   }
 
+  await t.test('--fill-file types a file into a frame, with the value on no command line or output', async t => {
+    const {id} = await tab(t, {host: 'login.other', page: 'login'});
+    const file = path.join(dir, 'card'), number = '4242424242424242';
+    fs.writeFileSync(file, number + '\n', {mode: 0o600});
+    const args = ['frame', id, '--match', 'login', '--selector', '#user'];
+    const done = await cli(...args, '--fill-file', file);
+    assert.equal(done.code, 0, done.stderr);
+    assert.ok(!(done.stdout + done.stderr).includes(number));
+    assert.equal(await inFrame(id, (await cli('frame', id, '--list')).stdout.split(/\s+/)[0], "document.getElementById('user').value"), number);
+    assert.notEqual((await cli(...args, '--fill', 'x', '--fill-file', file)).code, 0);
+    fs.writeFileSync(file, number + '\n123\n');
+    const two = await cli(...args, '--fill-file', file);
+    assert.notEqual(two.code, 0); assert.ok(!two.stderr.includes(number));
+  });
+
   await t.test('nested frames across processes: every origin on the way is checked', async t => {
     for (const [via, host] of [['mid.site', 'login.other'], ['mid.other', 'login.site'], ['mid.other', 'login.other']]) {
       const {id, frames} = await tab(t, {host, page: 'login', via});
