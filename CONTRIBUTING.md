@@ -16,6 +16,12 @@ The package is `@seahyc/browserctrl`; its command is `browserctrl`.
 
 The CLI, daemon, and Python client share the implementation in `lib/`. Keep user-facing behavior consistent across those entry points where they expose the same operation. Do not describe an OS or browser as supported based only on code that appears portable; add an observed compatibility result to `docs/compatibility.md` when available.
 
+## Public repository
+
+This repository is public. Use made-up data in code, tests and docs: no real chats, order numbers,
+names or addresses. Your own recipes belong in your recipes folder, not here.
+`scripts/leak-check.py` runs in CI and before each push (`git config core.hooksPath .githooks`).
+
 ## Verification
 
 Run the relevant checks and include their real output in the pull request description:

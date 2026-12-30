@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Check what is about to become public. Turn on with: git config core.hooksPath .githooks
+set -euo pipefail
+zero=0000000000000000000000000000000000000000
+root=$(git rev-parse --show-toplevel)
+while read -r _ local_sha _ _; do
+  [ "$local_sha" = "$zero" ] && continue
+  python3 "$root/scripts/leak-check.py" "$local_sha" --log "$local_sha --not --remotes=$1"
+done
