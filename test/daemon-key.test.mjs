@@ -14,6 +14,8 @@ import { connect } from '../lib/daemon.mjs';
 import { connectDaemon, daemonKey, requireKey } from '../lib/daemon-key.mjs';
 import { diagnose } from '../lib/diagnostics.mjs';
 import { SOCK } from '../lib/env.mjs';
+import { startDaemon } from '../lib/bidi/daemon.mjs';
+import { daemonRequest } from '../lib/bidi/cli.mjs';
 import { startHeadlessBrowser, chromeBinary, stopLoggedDaemons } from './helpers.mjs';
 
 const exec = promisify(execFile);
@@ -133,4 +135,31 @@ test('a client whose key file cannot be used fails as a connection error', posix
   t.after(() => { delete process.env.BROWSERCTRL_DAEMON_KEY_FILE; });
   const error = await new Promise(resolve => connectDaemon(1).once('error', resolve));
   assert.match(error.message, /does not hold a key/);
+});
+
+test('the Firefox and Camoufox daemon asks for the key too', posix, async t => {
+  const dir = folder(t), before = process.env.BROWSERCTRL_DAEMON_KEY_FILE;
+  t.after(() => { if (before === undefined) delete process.env.BROWSERCTRL_DAEMON_KEY_FILE; else process.env.BROWSERCTRL_DAEMON_KEY_FILE = before; });
+  let opened = 0;
+  const start = async name => {
+    const d = await startDaemon({ port: 1, key: 'firefox', socketPath: path.join(dir, name), exit: () => {}, open: async () => { opened++; throw new Error('no browser here'); } });
+    t.after(() => d.shutdown(0));
+    return d.socketPath;
+  };
+  const call = { op: 'call', cmd: 'status', positional: [], flags: {}, key: 'firefox' };
+  const ask = socketPath => daemonRequest(1, call, { start: false, socketPath });
+
+  delete process.env.BROWSERCTRL_DAEMON_KEY_FILE;
+  const open = await start('open.sock');
+  process.env.BROWSERCTRL_DAEMON_KEY_FILE = path.join(dir, 'key');
+  const keyed = await start('keyed.sock');
+
+  assert.match(await say(keyed, JSON.stringify(call) + '\n'), /"refused":"daemon_key"/);
+  await assert.rejects(ask(open), /started without a key/);
+  assert.equal(opened, 0, 'neither reached the browser');
+  await assert.rejects(ask(keyed), /no browser here/);
+  assert.equal(opened, 1);
+  delete process.env.BROWSERCTRL_DAEMON_KEY_FILE;
+  await assert.rejects(ask(keyed), /needs its key/);
+  assert.equal(opened, 1);
 });
