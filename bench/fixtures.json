@@ -1,25 +1,31 @@
 {
-  "shopee_cart_item_url": "https://shopee.sg/50pcs-T-type-Hook-Loop-Nylon-Cable-Tie-Reusable-Adjustable-Strap-i.269005843.14720790146",
+  "_": "Example values. Replace them with your own item, chat, order and repositories before running.",
+  "shopee_cart_item_url": "https://shopee.sg/example-cable-tie-i.100000000.10000000000",
   "shopee_cart_title": "50pcs T-type Hook & Loop Nylon Cable Tie",
   "shopee_cart_variation": "Colour: Grey, Length: 20cm, 50pcs",
   "shopee_cart_variation_text": "Grey,20cm, 50pcs",
-  "carousell_chat_user": "absgreen",
-  "carousell_chat_title": "All-Clad 10\" & 12\" non-stick pans – damaged coating",
-  "carousell_offer_id": "2182006718",
+  "carousell_chat_user": "example_seller",
+  "carousell_chat_title": "Example listing title",
+  "carousell_offer_id": "1000000000",
   "carousell_offer_price": 5,
   "carousell_last_messages": [
     {
-      "from": "ycseah123",
-      "text": "You too! I’ll be home so the courier can ring y doorbell in case there’s any issues"
+      "from": "example_buyer",
+      "text": "You too, have a good day"
     },
     {
-      "from": "absgreen",
-      "text": "Ok thank you so much🙏🏻 you have a great day ahead"
+      "from": "example_seller",
+      "text": "Ok thank you so much"
     },
     {
-      "from": "ycseah123",
+      "from": "example_buyer",
       "text": "I placed it outside my door"
     }
   ],
-  "shopee_latest_completed_sn": "260921KEYQFYYG"
+  "shopee_latest_completed_sn": "000000EXAMPLE0",
+  "github_repo": "example-org/example-repo",
+  "gitlab_host": "gitlab.example.com",
+  "gitlab_project": "example-org/example-project",
+  "gitlab_project_id": "1",
+  "gitlab_author": "example-author"
 }

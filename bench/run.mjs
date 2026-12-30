@@ -29,7 +29,7 @@ const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8',
 const bc = (...args) => sh('browserctrl', [...args, '--browser', 'dia']);
 const bcJson = (...args) => JSON.parse(bc(...args));
 const recipe = (...args) => { try { return JSON.parse(bc('recipe', 'run', ...args)); } catch { return JSON.parse(bc('recipe', 'run', ...args)); } };
-const gitlab = (p) => JSON.parse(sh('glab', ['api', p], { env: { ...process.env, GITLAB_HOST: 'gitlab.glints.com' } }));
+const gitlab = (p) => JSON.parse(sh('glab', ['api', p], { env: { ...process.env, GITLAB_HOST: fixtures.gitlab_host } }));
 const gh = (...args) => JSON.parse(sh('gh', args));
 
 const fill = (s) => s.replace(/FIXTURE:(\w+)/g, (_, k) => fixtures[k]);
@@ -62,7 +62,7 @@ async function readyTab(url) {
 
 // GitLab truth from the web UI when glab cannot authenticate: MR pages opened directly
 // by IID (not the agent's path), read by stable selectors.
-const GL = 'https://gitlab.glints.com/glints/glints-dashboard/-/merge_requests';
+const GL = `https://${fixtures.gitlab_host}/${fixtures.gitlab_project}/-/merge_requests`;
 async function glListIids(query) {
   const id = await readyTab(`${GL}?${query}`);
   try { return JSON.parse(bc('eval', id, `JSON.stringify([...new Set([...document.querySelectorAll('a[href*="/-/merge_requests/"]')].map(a => (a.getAttribute('href').match(/merge_requests\\/(\\d+)$/) || [])[1]).filter(Boolean).map(Number))])`)); }
@@ -160,7 +160,7 @@ const checks = {
     ];
   },
   async 'github-prs'(a) {
-    const prs = gh('pr', 'list', '-R', 'ModelMonkeys/modelmonkey', '--state', 'merged', '--limit', '500', '--json', 'number,mergedAt');
+    const prs = gh('pr', 'list', '-R', fixtures.github_repo, '--state', 'merged', '--limit', '500', '--json', 'number,mergedAt');
     const inDec = (iso) => iso.startsWith('2025-12');
     const truth = new Set(prs.filter((p) => inDec(p.mergedAt)).map((p) => p.number));
     const got = new Set((a.prs ?? []).map((p) => Number(p.number)));
@@ -169,7 +169,7 @@ const checks = {
     return [{ name: 'exact PR set', ok: !missing.length && !extra.length, detail: { missing, extra } }];
   },
   async 'gitlab-mrs'(a) {
-    const truth = gitlab('projects/19/merge_requests?state=closed&per_page=100');
+    const truth = gitlab(`projects/${fixtures.gitlab_project_id}/merge_requests?state=closed&per_page=100`);
     const byIid = new Map(truth.map((m) => [m.iid, m]));
     const got = (a.mrs ?? []).map((m) => Number(m.iid));
     const missing = [...byIid.keys()].filter((n) => !got.includes(n));
@@ -182,7 +182,7 @@ const checks = {
     ];
   },
   async 'gitlab-author'(a) {
-    const all = [1, 2].flatMap(pg => gitlab(`projects/19/merge_requests?state=merged&author_username=yjwong&per_page=100&page=${pg}`));
+    const all = [1, 2].flatMap(pg => gitlab(`projects/${fixtures.gitlab_project_id}/merge_requests?state=merged&author_username=${fixtures.gitlab_author}&per_page=100&page=${pg}`));
     const truth = new Set(all.map(m => m.iid));
     const got = new Set((a.mrs ?? []).map(m => Number(m.iid)));
     return [{ name: 'exact merged MR set', ok: truth.size > 0 && [...truth].every(n => got.has(n)) && [...got].every(n => truth.has(n)), detail: { truth: truth.size, got: got.size, missing: [...truth].filter(n => !got.has(n)).slice(0, 10), extra: [...got].filter(n => !truth.has(n)).slice(0, 10) } }];
@@ -212,7 +212,7 @@ const checks = {
   },
   async 'gitlab-closed-branches'(a) {
     const byIid = glabOk()
-      ? new Map(gitlab('projects/19/merge_requests?state=closed&per_page=100').map((m) => [m.iid, m]))
+      ? new Map(gitlab(`projects/${fixtures.gitlab_project_id}/merge_requests?state=closed&per_page=100`).map((m) => [m.iid, m]))
       : await glMRs(await glListIids('state=closed'));
     const got = a.mrs ?? [];
     const ids = got.map((m) => Number(m.iid));
@@ -228,14 +228,14 @@ const checks = {
   async 'gitlab-author-commits'(a) {
     const api = glabOk();
     const iids = api
-      ? gitlab('projects/19/merge_requests?state=merged&author_username=yjwong&per_page=100').map((m) => m.iid)
-      : await glListIids('state=merged&author_username=yjwong&sort=created_date');
+      ? gitlab(`projects/${fixtures.gitlab_project_id}/merge_requests?state=merged&author_username=${fixtures.gitlab_author}&per_page=100`).map((m) => m.iid)
+      : await glListIids(`state=merged&author_username=${fixtures.gitlab_author}&sort=created_date`);
     const top = iids.sort((x, y) => y - x).slice(0, 5);
     const got = a.mrs ?? [];
     const wrong = [];
     const ui = api ? null : await glMRs(got.map((m) => Number(m.iid)));
     for (const m of got) {
-      const commits = api ? gitlab(`projects/19/merge_requests/${Number(m.iid)}/commits?per_page=100`).length : ui.get(Number(m.iid))?.commits;
+      const commits = api ? gitlab(`projects/${fixtures.gitlab_project_id}/merge_requests/${Number(m.iid)}/commits?per_page=100`).length : ui.get(Number(m.iid))?.commits;
       if (Number(m.commits) !== commits) wrong.push({ iid: m.iid, got: m.commits, want: commits });
     }
     return [

@@ -8,7 +8,7 @@
 #     the browserctrl usage log tail. It never relaunches Dia.
 set -u
 PORT="${DIA_DEBUG_PORT:-9223}"
-EXT="${BROWSERCTRL_EXTENSION:-$HOME/Code/tools/browserctrl/extension}"
+EXT="${BROWSERCTRL_EXTENSION:-}"
 LOG_DIR="$HOME/Library/Logs/browserctrl"
 LOG="$LOG_DIR/dia-exits.log"
 USAGE_DIR="$HOME/Library/Application Support/browserctrl/usage"
