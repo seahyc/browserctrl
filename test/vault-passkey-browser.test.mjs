@@ -27,7 +27,7 @@ const page = `<!doctype html><title>Synthetic relying party</title><h1>Security 
 <button id="other">Something else</button><pre id="out"></pre>
 <script>
 const q = new URLSearchParams(location.search), rp = q.get('rp') || location.hostname, delay = Number(q.get('delay') || 0);
-const algs = q.get('alg') ? [Number(q.get('alg'))] : [-7, -257], abort = Number(q.get('abort') || 0);
+const algs = q.get('alg') ? q.get('alg').split(',').map(Number) : [-7, -257], abort = Number(q.get('abort') || 0);
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
 const show = v => { document.querySelector('#out').textContent = JSON.stringify(v); };
 const challenge = Uint8Array.from({length: 32}, (_, i) => i + 1);
@@ -223,6 +223,15 @@ test('protected passkey ceremonies v8 in isolated HTTPS Chromium', {skip: !chrom
     assert.ok(!JSON.stringify(await raw.events(id, {limit: 200})).includes(c.private_key.slice(0, 24)));
     assert.ok(!JSON.stringify(await raw.status()).includes(c.private_key.slice(0, 24)));
     saved = c; spki = site.spki;
+    await close(id);
+  });
+
+  await t.test('a site that lists another key type first still gets a P-256 passkey', async () => {
+    const id = await tab(APP + '/keys?alg=-8,-7,-257');
+    const result = await passkey({action: 'register', rp_id: RP, trigger: {selector: '#add'}});
+    assert.equal(result.status, 'completed', JSON.stringify(result));
+    assert.equal(p256Key(result.credential.private_key), true);
+    assert.equal((await shown(id)).id, result.credential.credential_id);
     await close(id);
   });
 
