@@ -24,7 +24,7 @@ test('generic protected transfer uses exact fields, shared safety gate and real 
     if(u.pathname==='/padded')return r.end(`<p id="account">Fixture account</p><dl><dt>Client secret</dt><dd id="token">\n  ${TOKEN}  <button aria-label="Copy"></button>&nbsp; \n</dd></dl><input id="padded" readonly value=" ${TOKEN} ">`);
     if(u.pathname==='/outer')return r.end(`<iframe id="innerframe" src="${destOrigin}/field?mode=token"></iframe><script>addEventListener('message',e=>{if(e.data==='collect')document.querySelector('iframe').contentWindow.postMessage('collect','*');else if(e.data&&e.data.field)parent.postMessage(e.data,'*')})</script>`);
     if(u.pathname==='/field'&&mode==='card')return r.end(`<input id="number" type="tel"><input id="expiry" type="text"><input id="cvc" type="password"><script>document.querySelector('#number').oninput=e=>{const n=e.target.value.replace(/[^0-9]/g,'');e.target.value=(n.match(/.{1,4}/g)||[]).join(' ')};addEventListener('message',e=>{if(e.data==='collect')parent.postMessage({fields:{number:document.querySelector('#number').value.replace(/[^0-9]/g,''),expiry:document.querySelector('#expiry').value,cvc:document.querySelector('#cvc').value}},'*')})</script>`);
-    if(u.pathname==='/field')return r.end(`<input id="${mode==='login'?'password':'token'}" type="${mode==='login'?'password':'text'}" value="old value"><script>addEventListener('message',e=>{if(e.data==='collect')parent.postMessage({field:'${mode==='login'?'password':'token'}',value:document.querySelector('input').value},'*')})</script>`);
+    if(u.pathname==='/field')return r.end(`${mode==='area'?'<textarea id="token">old value</textarea>':`<input id="${mode==='login'?'password':'token'}" type="${mode==='login'?'password':'text'}" value="old value">`}<script>addEventListener('message',e=>{if(e.data==='collect')parent.postMessage({field:'${mode==='login'?'password':'token'}',value:document.querySelector('input,textarea').value},'*')})</script>`);
     if(u.pathname==='/destination')return r.end(`<form>${mode==='login'?'<input id="username" type="text" value="replace existing">':''}<iframe id="secretframe" src="${origin}${mode==='nested'?'/outer':'/field?mode='+mode}"></iframe><button id="submit">Submit synthetic fixture</button></form><script>const fields={};document.querySelector('form').onsubmit=e=>{e.preventDefault();const n=document.querySelector('#username');if(n)fields.username=n.value;document.querySelector('iframe').contentWindow.postMessage('collect','*')};addEventListener('message',e=>{if(e.data&&(e.data.field||e.data.fields)){if(e.data.fields)Object.assign(fields,e.data.fields);else fields[e.data.field]=e.data.value;fetch('/submit',{method:'POST',body:JSON.stringify(fields)})}});${u.searchParams.has('partial')?"document.querySelector('#username').oninput=()=>document.querySelector('iframe').remove()":''}</script>`);
     r.end('<p>Clean fixture</p>');
   });
@@ -53,6 +53,14 @@ test('generic protected transfer uses exact fields, shared safety gate and real 
       for(const id of [src,dst,frame.targetId]){await assert.rejects(conn.send(id,'Page.captureScreenshot',{}),/tab_tainted/);await assert.rejects(ops.evaluate(conn,id,'1',{caller:true}),/tab_tainted/);}
       assert.equal(await ops.evaluate(conn,frame.targetId,"document.querySelector('input').value"),'[redacted]');
       await submit(dst,{token:TOKEN});
+    }finally{await close(src);await close(dst);}
+  });
+  await t.test('a textarea is filled only when the approval names a textarea',async()=>{
+    submitted=null;const src=await tab('/source'),dst=await tab('/destination?mode=area',true),ref=reference('token'),dest=destination('token');dest.fields.token.frames=[{selector:'#secretframe',origin}];
+    try{
+      assert.equal((await capture(ref)).status,'completed');
+      const rejected=await fill(fillRequest(ref,dest,dst,{token:TOKEN}));assert.equal(rejected.code,'element_kind_mismatch');assert.equal(rejected.input_attempted,false);
+      dest.fields.token.input_type='textarea';const done=await fill(fillRequest(ref,dest,dst,{token:TOKEN}));assert.equal(done.status,'completed',JSON.stringify(done));assert.equal(submitted,null);await submit(dst,{token:TOKEN});
     }finally{await close(src);await close(dst);}
   });
   await t.test('element text is trimmed like protected capture while input values stay exact',async()=>{
