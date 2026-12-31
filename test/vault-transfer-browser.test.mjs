@@ -63,6 +63,13 @@ test('generic protected transfer uses exact fields, shared safety gate and real 
       dest.fields.token.input_type='textarea';const done=await fill(fillRequest(ref,dest,dst,{token:TOKEN}));assert.equal(done.status,'completed',JSON.stringify(done));assert.equal(submitted,null);await submit(dst,{token:TOKEN});
     }finally{await close(src);await close(dst);}
   });
+  await t.test('a second tab of the source site is ignored unless it also shows the approved elements',async()=>{
+    submitted=null;const src=await tab('/source'),other=await tab('/clean'),twin=await tab('/source'),dst=await tab('/destination',true),ref=reference('token');
+    try{
+      assert.equal((await capture(ref)).code,'tab_ambiguous');await close(twin);
+      assert.deepEqual(await capture(ref),{status:'completed',verification:'captured',fields:{token:TOKEN}});
+    }finally{await close(src);await close(other);await close(dst);}
+  });
   await t.test('element text is trimmed like protected capture while input values stay exact',async()=>{
     submitted=null;const src=await tab('/padded'),dst=await tab('/destination',true),ref=reference('token'),dest=destination('token');
     try{
