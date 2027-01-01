@@ -75,6 +75,16 @@ import * as help from '../lib/help.mjs';
 import { isRef, refName } from '../lib/ref-syntax.mjs';
 import { resolve as resolveArgs, checkFlags, THEN_FLAGS, ACTION_FLAGS, MAX_PAUSE_MS } from '../lib/cli-flags.mjs';
 
+// A daemon that stops closes the socket before it answers, so a lost connection means it stopped.
+// A refusal names what holds it (a running command, a vault fill): say so and exit 5, never "stopped".
+function stopRefused(e) {
+  const m = /daemon_busy_or_recording:?\s*(.*)/.exec(e?.message || '');
+  if (!m) return;
+  const err = new Error(`Daemon not stopped: ${m[1] || 'it is busy'}. It stops once that finishes; run stop again then.`);
+  err.exitCode = EXIT.REFUSED;
+  throw err;
+}
+
 // Commands that act on a page take a still when their tab is being recorded; reads
 // only when the page moved on since the last one.
 const STILL_ACT = new Set(['nav', 'back', 'forward', 'reload', 'refresh', 'click', 'hover', 'drag', 'type', 'key', 'fill', 'select', 'upload', 'scroll', 'scroll-to', 'act', 'captcha']);
@@ -1015,7 +1025,7 @@ const main = async () => {
   if (cmd === 'stop' || cmd === 'restart') {
     const port = await requireBrowser(flags);
     const conn = await connect(port, { mediated: true, lifecycle: true });
-    try { await conn.stop().catch(() => {}); } finally { conn.close(); }
+    try { await conn.stop().catch(stopRefused); } finally { conn.close(); }
     if (cmd === 'stop') return out(`Daemon stopped for port ${port}`);
     await new Promise(r => setTimeout(r, 300));
     const fresh = await connect(port, { mediated: true });
@@ -1348,7 +1358,7 @@ const main = async () => {
     }
     if (cmd === 'status') return out(await conn.status());
     if (cmd === 'stop') {
-      await conn.stop().catch(() => {});
+      await conn.stop().catch(stopRefused);
       return out(`Daemon stopped for port ${port}`);
     }
     if (cmd === 'profiles') {
